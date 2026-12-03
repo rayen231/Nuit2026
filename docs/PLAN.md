@@ -6,7 +6,7 @@ Derived from the master spec, trimmed for a fast-delivery showcase. The focus is
 
 1. **Each stage = multiple small commits** (one logical change per commit, working tree green at each commit).
 2. **Each stage ends with a push** to the remote.
-3. **After pushing, stop and ask the user to verify** the stage (with a short "how to verify" checklist). **Do not start the next stage until the user confirms.**
+3. ~~Stop for human verification~~ **Update (user decision): no human verification gates. Stages 2–10 run back-to-back; the agent verifies functionality itself (tests + real end-to-end runs) before each push and reports at the end.**
 4. Stages 7–9 are skippable; stage 4 is the minimum viable demo, stage 6 the target.
 5. Never break the invariants in section 3 at any stage.
 6. **No AI/Claude attribution in any commit or PR** (no Co-Authored-By trailers).
