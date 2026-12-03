@@ -5,17 +5,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from langchain_core.tools import tool  # noqa: E402
+from langchain_core.tools import tool
 
-from app.llm.chain import ModelChain  # noqa: E402
-from app.llm.router import get_model_chain  # noqa: E402
-from intelligence.runtime.agent import AgentRunner  # noqa: E402
+from app.llm.chain import ModelChain
+from app.llm.router import get_model_chain
+from intelligence.runtime.agent import AgentRunner
 
 
 @tool
 def get_budget_total(section: str) -> str:
     """Return the budget total (euros) stated in a document section."""
-    return '{"section": "%s", "total_euros": 48000, "element_id": "e0009"}' % section
+    return f'{{"section": "{section}", "total_euros": 48000, "element_id": "e0009"}}'
 
 
 async def check(role: str, slot: int) -> None:

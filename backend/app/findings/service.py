@@ -1,0 +1,103 @@
+"""Findings: evidence-backed observations. Every quote is verified against the document."""
+import json
+import re
+import unicodedata
+import uuid
+from datetime import UTC, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app import db
+from document_engine.canonical import CanonicalDocument
+
+FindingType = Literal[
+    "contradiction", "missing_info", "clarity", "language", "structure", "data_quality",
+    "completeness", "unsupported_claim", "prompt_injection", "other",
+]
+
+
+class EvidenceIn(BaseModel):
+    element_id: str
+    quote: str = Field(min_length=3)
+    explanation: str = ""
+
+
+class FindingIn(BaseModel):
+    finding_type: FindingType = "other"
+    severity: Literal["low", "medium", "high"] = "medium"
+    description: str = Field(min_length=5)
+    evidence: list[EvidenceIn] = Field(min_length=1)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+
+class FindingError(ValueError):
+    pass
+
+
+def _fold(s: str) -> str:
+    s = unicodedata.normalize("NFKC", s).replace(" ", " ").replace(" ", " ")
+    return re.sub(r"\s+", " ", s).strip().casefold()
+
+
+def verify_evidence(canon: CanonicalDocument, evidence: list[EvidenceIn]) -> list[dict]:
+    """Deterministic evidence-location check: element exists and quote appears verbatim."""
+    out = []
+    for ev in evidence:
+        el = canon.by_id(ev.element_id)
+        if el is None:
+            raise FindingError(f"Evidence element '{ev.element_id}' does not exist in this document")
+        if _fold(ev.quote) not in _fold(el.content):
+            raise FindingError(
+                f"Quote not found verbatim in {ev.element_id}. Copy the exact text from the "
+                f"document (element content starts: '{el.content[:80]}')")
+        out.append({**ev.model_dump(), "verified": True, "location": el.source.locator})
+    return out
+
+
+def create_finding(doc_id: str, canon: CanonicalDocument, f: FindingIn, task_id: str | None,
+                   agent: str | None) -> dict:
+    evidence = verify_evidence(canon, f.evidence)
+    fid = f"FND-{uuid.uuid4().hex[:8].upper()}"
+    now = datetime.now(UTC).isoformat()
+    with db.write() as conn:
+        conn.execute(
+            "INSERT INTO findings (id, document_id, task_id, agent, finding_type, severity,"
+            " description, evidence, confidence, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,'open',?)",
+            (fid, doc_id, task_id, agent, f.finding_type, f.severity, f.description,
+             json.dumps(evidence, ensure_ascii=False), f.confidence, now))
+        db.audit(conn, "agent", agent or "agent", "finding_created", "finding", fid, doc_id,
+                 {"type": f.finding_type, "severity": f.severity, "task_id": task_id})
+    return get_finding(fid)
+
+
+def _row(r) -> dict:
+    d = dict(r)
+    d["evidence"] = json.loads(d["evidence"])
+    return d
+
+
+def get_finding(fid: str) -> dict:
+    with db.read() as conn:
+        r = conn.execute("SELECT * FROM findings WHERE id=?", (fid,)).fetchone()
+    if not r:
+        raise LookupError(fid)
+    return _row(r)
+
+
+def list_findings(doc_id: str, status: str | None = None) -> list[dict]:
+    q, args = "SELECT * FROM findings WHERE document_id=?", [doc_id]
+    if status:
+        q += " AND status=?"
+        args.append(status)
+    with db.read() as conn:
+        return [_row(r) for r in conn.execute(q + " ORDER BY created_at", args)]
+
+
+def set_status(fid: str, status: Literal["open", "acknowledged", "dismissed", "resolved"]) -> dict:
+    get_finding(fid)
+    with db.write() as conn:
+        conn.execute("UPDATE findings SET status=? WHERE id=?", (status, fid))
+        db.audit(conn, "user", "demo-user", "finding_status_changed", "finding", fid, None,
+                 {"status": status})
+    return get_finding(fid)
