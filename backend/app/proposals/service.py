@@ -66,6 +66,9 @@ def create_proposal(pc: ProposalCreate, actor: str | None = None) -> dict:
     if not 0 <= pc.recommended_index < len(alts):
         raise ProposalError(422, "invalid_proposal", "recommended_index out of range")
     rec = alts[pc.recommended_index]
+    existing = _pending_duplicate(pc, target)
+    if existing:
+        return {**get_proposal(existing), "deduplicated": True}
     pid = f"PROP-{uuid.uuid4().hex[:8].upper()}"
     now = _now()
     validation = {
@@ -94,6 +97,31 @@ def create_proposal(pc: ProposalCreate, actor: str | None = None) -> dict:
                  "proposal_created", "proposal", pid, pc.document_id,
                  {"operation": op.value, "task_id": pc.task_id, "base_version": pc.base_version})
     return get_proposal(pid)
+
+
+def _pending_duplicate(pc: ProposalCreate, target) -> str | None:
+    """A pending proposal of the same kind on the same element is not duplicated (parallel agents)."""
+    if pc.source != "agent" or not pc.task_id:
+        return None  # only agent-created proposals inside a task are de-duplicated
+    if pc.operation not in (Operation.replace_paragraph, Operation.delete_section, Operation.delete_rows):
+        return None
+    eid = getattr(target, "element_id", None)
+    with db.read() as conn:
+        for r in conn.execute("SELECT id, target FROM proposals WHERE document_id=? AND operation=?"
+                              " AND base_version=? AND status='pending_review'",
+                              (pc.document_id, pc.operation.value, pc.base_version)):
+            if json.loads(r["target"]).get("element_id") == eid and pc.operation != Operation.delete_rows:
+                return r["id"]
+    return None
+
+
+def save_review(pid: str, review: dict) -> None:
+    with db.write() as conn:
+        row = conn.execute("SELECT validation FROM proposals WHERE id=?", (pid,)).fetchone()
+        if row:
+            v = json.loads(row["validation"])
+            v["review"] = review
+            conn.execute("UPDATE proposals SET validation=? WHERE id=?", (_j(v), pid))
 
 
 # ------------------------------------------------------------------ read

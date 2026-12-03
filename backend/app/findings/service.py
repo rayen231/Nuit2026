@@ -1,4 +1,5 @@
 """Findings: evidence-backed observations. Every quote is verified against the document."""
+import difflib
 import json
 import re
 import unicodedata
@@ -23,8 +24,13 @@ class EvidenceIn(BaseModel):
     explanation: str = ""
 
 
+DIMENSIONS = ("completeness", "clarity", "consistency", "accuracy", "structure", "language",
+              "formatting", "relevance")
+
+
 class FindingIn(BaseModel):
     finding_type: FindingType = "other"
+    dimension: str | None = None
     severity: Literal["low", "medium", "high"] = "medium"
 
     @field_validator("finding_type", mode="before")
@@ -33,6 +39,12 @@ class FindingIn(BaseModel):
         """Weak models invent labels: normalise, and fall back to 'other' instead of failing."""
         t = str(v or "other").strip().lower().replace(" ", "_").replace("-", "_")
         return t if t in FindingType.__args__ else "other"
+
+    @field_validator("dimension", mode="before")
+    @classmethod
+    def _tolerant_dimension(cls, v: object) -> object:
+        d = str(v or "").strip().lower()
+        return d if d in DIMENSIONS else None
 
     @field_validator("severity", mode="before")
     @classmethod
@@ -79,14 +91,17 @@ def verify_evidence(canon: CanonicalDocument, evidence: list[EvidenceIn]) -> lis
 def create_finding(doc_id: str, canon: CanonicalDocument, f: FindingIn, task_id: str | None,
                    agent: str | None) -> dict:
     evidence = verify_evidence(canon, f.evidence)
+    dup = find_duplicate(doc_id, f, evidence)
+    if dup:
+        return {**dup, "deduplicated": True}
     fid = f"FND-{uuid.uuid4().hex[:8].upper()}"
     now = datetime.now(UTC).isoformat()
     with db.write() as conn:
         conn.execute(
             "INSERT INTO findings (id, document_id, task_id, agent, finding_type, severity,"
-            " description, evidence, confidence, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,'open',?)",
+            " description, evidence, confidence, status, dimension, created_at) VALUES (?,?,?,?,?,?,?,?,?,'open',?,?)",
             (fid, doc_id, task_id, agent, f.finding_type, f.severity, f.description,
-             json.dumps(evidence, ensure_ascii=False), f.confidence, now))
+             json.dumps(evidence, ensure_ascii=False), f.confidence, f.dimension, now))
         db.audit(conn, "agent", agent or "agent", "finding_created", "finding", fid, doc_id,
                  {"type": f.finding_type, "severity": f.severity, "task_id": task_id})
     return get_finding(fid)
@@ -95,7 +110,26 @@ def create_finding(doc_id: str, canon: CanonicalDocument, f: FindingIn, task_id:
 def _row(r) -> dict:
     d = dict(r)
     d["evidence"] = json.loads(d["evidence"])
+    d["review"] = json.loads(d["review"]) if d.get("review") else None
     return d
+
+
+def find_duplicate(doc_id: str, f: FindingIn, evidence: list[dict]) -> dict | None:
+    """Aggregation across parallel agents: same issue on the same evidence is recorded once."""
+    elems = {e["element_id"] for e in evidence}
+    for existing in list_findings(doc_id):
+        if existing["status"] in ("dismissed", "resolved"):
+            continue
+        shared = elems & {e["element_id"] for e in existing["evidence"]}
+        similar = difflib.SequenceMatcher(None, _fold(f.description), _fold(existing["description"])).ratio()
+        if (shared and similar >= 0.55) or similar >= 0.85:
+            return existing
+    return None
+
+
+def save_review(fid: str, review: dict) -> None:
+    with db.write() as conn:
+        conn.execute("UPDATE findings SET review=? WHERE id=?", (json.dumps(review, ensure_ascii=False), fid))
 
 
 def get_finding(fid: str) -> dict:

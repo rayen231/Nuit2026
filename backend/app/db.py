@@ -157,6 +157,8 @@ CREATE TABLE IF NOT EXISTS findings (
   evidence TEXT NOT NULL,
   confidence REAL,
   status TEXT NOT NULL DEFAULT 'open',
+  dimension TEXT,
+  review TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_findings_doc ON findings(document_id, status);
@@ -193,10 +195,20 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+MIGRATIONS = [  # (table, column, ddl) - additive columns for databases created by older stages
+    ("findings", "dimension", "TEXT"),
+    ("findings", "review", "TEXT"),
+]
+
+
 def init_db() -> None:
     conn = connect()
     try:
         conn.executescript(SCHEMA)
+        for table, column, ddl in MIGRATIONS:
+            cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
     finally:
         conn.close()
 
