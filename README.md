@@ -13,6 +13,19 @@ cd frontend && pnpm install && pnpm dev               # http://localhost:5173
 
 Models are configured only in `models.yaml` (roles -> provider/model).
 
+## Try the document pipeline (stage 1)
+
+```bash
+cd backend && uv run python scripts/make_fixtures.py        # regenerates ../fixtures
+curl -F "file=@fixtures/rapport_projet.pdf" localhost:8000/documents/upload
+curl localhost:8000/documents                               # list
+curl localhost:8000/documents/<id>/structure                # outline + elements with IDs/pages
+curl localhost:8000/documents/<id>/versions                 # version 0 = initial extraction
+```
+
+Supported now: PDF (born-digital), DOCX, TXT, MD. CSV/XLSX/JSON/images/scans are detected and
+classified but rejected with HTTP 415 until their stage. Data lives in `./data` (git-ignored).
+
 ## Checks
 
 ```bash
