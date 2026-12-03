@@ -49,6 +49,7 @@ Derived from the master spec, trimmed for a fast-delivery showcase. The focus is
 ```
 nuit2026/
 ├── backend/            FastAPI app, DB (SQLite), versioning, approvals, SSE, audit
+├── backend/intelligence/  registry, orchestrator, runtime (agent loop, tools, skills, context), tools, skills/
 ├── backend/document_engine/  extractors, canonical doc, detection, validators, export (no LLM; kept inside backend/ so it imports without packaging)
 ├── intelligence/       registry, orchestrator graph, agents, skills/, tools, schemas
 ├── frontend/           Vite React app
