@@ -106,6 +106,15 @@ async def stream_events(
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@router.get("/documents/{doc_id}/tasks")
+def document_tasks(doc_id: str) -> list[dict]:
+    try:
+        docs.get_document(doc_id)
+    except docs.NotFound as exc:
+        raise HTTPException(404, "Document not found") from exc
+    return service.list_session_tasks(doc_id)
+
+
 @router.get("/documents/{doc_id}/chat")
 def chat(doc_id: str) -> list[dict]:
     try:

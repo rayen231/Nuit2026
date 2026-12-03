@@ -60,6 +60,13 @@ def list_children(tid: str) -> list[dict]:
     return [_task_row(r) for r in rows]
 
 
+def list_session_tasks(session_id: str, limit: int = 20) -> list[dict]:
+    with db.read() as conn:
+        rows = conn.execute("SELECT * FROM tasks WHERE session_id=? AND kind='chat' ORDER BY created_at DESC"
+                            " LIMIT ?", (session_id, limit)).fetchall()
+    return [_task_row(r) for r in rows]
+
+
 def chat_history(session_id: str, limit: int = 40) -> list[dict]:
     with db.read() as conn:
         rows = conn.execute("SELECT role, content, task_id, created_at FROM chat_messages"
