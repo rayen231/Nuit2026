@@ -96,6 +96,9 @@ def classify_error(exc: BaseException) -> ClassifiedError:
 
     if any(p in low for p in _OVERFLOW) or status == 413:
         return ClassifiedError(Reason.context_overflow, False, False, True, message=msg)
+    if ("tool call validation failed" in low or "failed to call a function" in low
+            or "tool_use_failed" in low):  # model produced a malformed/unknown tool call (e.g. 'json')
+        return ClassifiedError(Reason.format_error, False, False, message=msg)
     if status == 429 or "rate limit" in low or "resource_exhausted" in low or "resource exhausted" in low:
         if any(p in low for p in _QUOTA) and retry_after is None:
             return ClassifiedError(Reason.billing, False, True, message=msg)

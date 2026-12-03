@@ -63,10 +63,19 @@ def main() -> None:
         print("\nFINDINGS:")
         for d in docs:
             for f in call(base, f"/documents/{d['id']}/findings"):
-                print(f"- [{f['severity']}/{f['finding_type']}] {f['description'][:140]}")
+                rv = f.get("review")
+                print(f"- [{f['severity']}/{f['finding_type']}] {f['description'][:110]}" + (f"  => REVIEW {rv['verdict']} ({rv['reviewer']}): {rv['reason'][:80]}" if rv else ""))
         print("\nPROPOSALS:")
         for p in call(base, f"/documents/{docs[0]['id']}/proposals"):
-            print(f"- {p['operation']} alts={len(p['alternatives'])} facts={p['validation']['fact_preservation']} {json.dumps(p['alternatives'][0]['content'], ensure_ascii=False)[:120]}")
+            rv = p["validation"].get("review")
+            print(f"- {p['operation']} alts={len(p['alternatives'])} facts={p['validation']['fact_preservation']} {json.dumps(p['alternatives'][0]['content'], ensure_ascii=False)[:90]}" + (f"  => REVIEW {rv['verdict']} ({rv['reviewer']}): {rv['reason'][:80]}" if rv else ""))
+        q = call(base, f"/documents/{docs[0]['id']}/quality")
+        print("quality:", {d["dimension"]: (d["status"], d["findings"]) for d in q["dimensions"]})
+        sse = urllib.request.urlopen(base + f"/tasks/{t['id']}/events", timeout=30).read().decode()
+        for line in sse.splitlines():
+            if line.startswith("data: ") and ('"model_error"' in line or '"fallback"' in line or '"review_result"' in line or '"cooldown_skip"' in line):
+                ev = json.loads(line[6:])
+                print("  EVENT", {k: v for k, v in ev.items() if k in ("event", "agent", "kind", "model", "reason", "message", "attempt", "from_model", "to_model", "status", "reviewer", "reviewed")})
         print("agents:", [(k["agent"], k["exit_reason"], k["tokens"]) for k in call(base, f"/tasks/{t['id']}/agents")])
     finally:
         srv.terminate()

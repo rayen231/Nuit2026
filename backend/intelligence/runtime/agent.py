@@ -24,6 +24,7 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES, RemoveMessage, add_mess
 from pydantic import BaseModel, ValidationError
 
 from app.llm.chain import ContextOverflow, ModelCallError, ModelChain, text_of
+from app.llm.errors import Reason
 from intelligence.runtime.context import SUMMARY_INSTRUCTIONS, Summarizer, est_tokens, trim_context
 from intelligence.runtime.tools import execute_round, normalize_ai_message, truncated_args
 
@@ -31,6 +32,8 @@ WRAP_UP_NOTE = ("\n\n[Budget notice: you are close to your step/time budget. Sto
                 "give your final answer now.]")
 FORCE_FINAL = ("Your step/time budget is exhausted. Answer NOW with what you have gathered. "
                "Do not call any tool.")
+BARE_NUDGE = ("Write your final answer now as plain text (if an output contract was given: one fenced "
+              "json code block). This is NOT a tool call; do not call any tool.")
 EMPTY_NUDGE = "Continue: give your final answer or call a tool. Do not reply with an empty message."
 
 
@@ -156,6 +159,7 @@ class AgentRunner:
                     "messages": [AIMessage(content=text)]}
         empties = invalids = overflow = 0
         start_slot = 0
+        bare_retry = False
         while True:
             try:
                 ai = await self._call(msgs, start_slot=start_slot)
@@ -169,6 +173,16 @@ class AgentRunner:
                 msgs = [SystemMessage(self.system_prompt), *new]
                 continue
             except ModelCallError as exc:
+                if exc.error.reason == Reason.format_error and not bare_retry:
+                    # the model tried a malformed/unknown tool call (e.g. Groq 'json'): ask for the
+                    # final answer as plain text, tools disabled, on the SAME provider
+                    bare_retry = True
+                    self._say("status", kind="format_error_bare_retry")
+                    try:
+                        ai = await self._call([*msgs, HumanMessage(BARE_NUDGE)], use_tools=False)
+                    except (ModelCallError, ContextOverflow) as exc2:
+                        return {"exit": "error", "error": str(exc2)[:300]}
+                    return {"messages": [normalize_ai_message(ai, self.by_name)], "iterations": it + 1}
                 return {"exit": "error", "error": exc.error.message[:300]}
             text, has_calls = text_of(ai.content).strip(), bool(ai.tool_calls)
             if ai.invalid_tool_calls and not has_calls:
@@ -273,8 +287,9 @@ def extract_json(text: str) -> Any:
 
 
 def schema_prompt(schema: type[BaseModel]) -> str:
-    return ("OUTPUT CONTRACT (machine-validated): your final reply must be ONLY a JSON object "
-            "matching this JSON Schema, no prose, no code fences:\n"
+    return ("OUTPUT CONTRACT (machine-validated): when your work is done, write your final answer as "
+            "ordinary text containing exactly one fenced code block (three backticks + json) that holds "
+            "ONE JSON object matching this JSON Schema. This is plain text, not a tool call:\n"
             + json.dumps(schema.model_json_schema(), ensure_ascii=False))
 
 
@@ -304,7 +319,7 @@ async def run_structured(runner: AgentRunner, task: str, schema: type[BaseModel]
         retry = await runner.run([
             *result.messages,
             HumanMessage("Your output failed validation:\n- " + "\n- ".join(errors)
-                         + "\nReply with ONLY the corrected JSON object.")])
+                         + "\nReply with the corrected JSON in one fenced json block (plain text, not a tool call).")])
         value, errors = parse(retry.text)
         result = retry
     return StructuredResult(value, result.text, value is not None, errors, result)

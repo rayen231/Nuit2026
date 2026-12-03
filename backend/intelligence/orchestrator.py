@@ -17,6 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
 from app.llm.chain import ModelChain, text_of
+from app.llm.router import load_roles
 from intelligence.registry import (
     AGENT_REGISTRY,
     DIRECT_SPEC,
@@ -50,7 +51,7 @@ Decide HOW to execute the user's request. Choose the cheapest strategy that work
 Do NOT delegate single tool calls or mechanical work. Do NOT delegate the whole goal to one worker when
 you can answer directly. Choose agents ONLY from the catalog. Each task needs a precise goal (the agent
 knows nothing of this conversation) and the document ids it concerns.
-Reply with ONLY the JSON object of the output contract."""
+Finish with the output contract (one JSON object in a fenced json block)."""
 SYNTH_PROMPT = ("You are the DocAgent orchestrator writing the final answer to the user, in French. "
                 "Merge the specialists' reports into ONE concise answer: key problems first, what was "
                 "proposed, what needs human attention. Never add facts that are not in the reports. "
@@ -205,7 +206,7 @@ class Orchestrator:
                 plan = Plan.model_validate(extract_json(text_of(ai.content)))
                 break
             except Exception as exc:  # noqa: BLE001 - invalid plan -> retry once, then deterministic
-                msg += f"\n\nYour previous reply was invalid ({str(exc)[:200]}). Reply with ONLY valid JSON."
+                msg += f"\n\nYour previous reply was invalid ({str(exc)[:200]}). Reply again with one valid JSON object in a fenced json block."
         plan = _guard(plan or _fallback_plan(s["message"], docs), s["message"], docs)
         d.emit("plan_created", {"plan": plan.model_dump()})
         return {"plan": plan}
@@ -303,17 +304,24 @@ class Orchestrator:
             d.emit("agent_completed", {"agent": "reviewer", "exit_reason": "error"})
             return {}
         counts = {"supported": 0, "needs_attention": 0, "unsupported": 0}
+        # independence is a fact, not a promise: record whether the reviewer ran on another provider
+        author_providers = {load_roles()[AGENT_REGISTRY[t.agent].model_role].primary.provider
+                            for t in plan.tasks if t.agent in AGENT_REGISTRY
+                            and AGENT_REGISTRY[t.agent].model_role in load_roles()}
+        reviewer_provider = runner.chain.last_slot.split(":", 1)[0]
+        independent = bool(reviewer_provider) and reviewer_provider not in author_providers
         if sr.value:
             kinds = {i["id"]: i["kind"] for i in items}
             for v in sr.value.verdicts:
                 if v.id in kinds:
                     d.save_review(kinds[v.id], v.id, {"verdict": v.verdict, "reason": v.reason,
-                                                       "reviewer": runner.chain.last_slot})
+                                                       "reviewer": runner.chain.last_slot,
+                                                       "independent": independent})
                     counts[v.verdict] += 1
         d.emit("review_result", {"status": "done" if sr.value else "invalid_output", "reviewer": runner.chain.last_slot,
-                                 "reviewed": sum(counts.values()), **counts})
+                                 "reviewed": sum(counts.values()), "independent": independent, **counts})
         d.emit("agent_completed", {"agent": "reviewer", "exit_reason": sr.run.exit_reason})
-        return {"review": {**counts, "reviewer": runner.chain.last_slot}}
+        return {"review": {**counts, "reviewer": runner.chain.last_slot, "independent": independent}}
 
     async def _respond(self, s: _State) -> dict:
         if s.get("answer"):
@@ -332,7 +340,7 @@ class Orchestrator:
             a = d.collect_artifacts(d.root_task_id)
             facts = f"{len(a['findings'])} constat(s), {len(a['proposals'])} proposition(s) en attente de relecture."
         if rv:
-            facts += (f" Revue indépendante ({rv['reviewer']}) : {rv['supported']} étayé(s), "
+            facts += (f" Revue {'indépendante' if rv.get('independent') else '(MÊME fournisseur, non indépendante)'} ({rv['reviewer']}) : {rv['supported']} étayé(s), "
                       f"{rv['needs_attention']} à vérifier, {rv['unsupported']} non étayé(s).")
         answer = ""
         if len(results) > 1:  # unified response across specialists

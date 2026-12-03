@@ -19,7 +19,7 @@ export function RunView({ events, live, done, taskStatus, onCancel }: Props) {
   const results = new Map<string, TaskEvent>();
   for (const e of events) if (e.event === "tool_result") results.set(String(e.call_id), e);
   const running = !done && (taskStatus === "running" || taskStatus === "queued" || taskStatus === null);
-  const timeline = events.filter((e) => ["tool_called", "finding_created", "proposal_created", "status"].includes(e.event));
+  const timeline = events.filter((e) => ["tool_called", "finding_created", "proposal_created", "status", "review_result"].includes(e.event));
 
   return (
     <div className="runview">
@@ -59,6 +59,7 @@ export function RunView({ events, live, done, taskStatus, onCancel }: Props) {
           }
           if (e.event === "finding_created") return <li key={i} className="tl finding"><span className="tl-dot" /> <Badge kind={`sev-${e.severity}`}>{String(e.severity)}</Badge> Constat : {String(e.description)}</li>;
           if (e.event === "proposal_created") return <li key={i} className="tl proposal"><span className="tl-dot" /> Proposition <b>{String(e.proposal_id)}</b> ({String(e.operation)}) <Badge kind={e.fact_preservation === "passed" ? "ok" : e.fact_preservation === "flagged" ? "warn" : ""}>faits : {String(e.fact_preservation)}</Badge></li>;
+          if (e.event === "review_result") return <li key={i} className="tl proposal"><span className="tl-dot" /> 🔎 Revue indépendante{e.reviewer ? ` (${String(e.reviewer)})` : ""} : {e.status === "skipped" ? "indisponible" : `${String(e.supported ?? 0)} étayé(s), ${String(e.needs_attention ?? 0)} à vérifier, ${String(e.unsupported ?? 0)} non étayé(s)`}</li>;
           return <li key={i} className="tl status"><span className="tl-dot" /> {STATUS_TEXT[String(e.kind)] ?? String(e.kind)}</li>;
         })}
       </ol>

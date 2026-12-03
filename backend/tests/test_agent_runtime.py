@@ -167,3 +167,13 @@ async def test_structured_output_gives_raw_text_when_still_invalid():
     r, _ = runner(m)
     out = await run_structured(r, "analyse", Finding)
     assert not out.schema_valid and out.raw == "toujours pas" and out.errors
+
+
+async def test_malformed_tool_call_error_retries_bare_on_same_provider_without_fallback():
+    primary = scripted(Err("Tool call validation failed: attempted to call tool 'json' which was not in request.tools", 400),
+                       '{"summary": "réponse finale"}')
+    fallback = scripted("must-not-run")
+    r, ev = runner(primary, fallback)
+    res = await r.run("go")
+    assert res.exit_reason == "completed" and res.text == '{"summary": "réponse finale"}'
+    assert fallback.calls == [] and any(p.get("kind") == "format_error_bare_retry" for e, p in ev if e == "status")

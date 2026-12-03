@@ -141,7 +141,7 @@ class ModelChain:
                         raise asyncio.CancelledError from exc
                     last = c
                     self._say("status", kind="model_error", model=slot.name, reason=c.reason.value,
-                              attempt=attempt)
+                              attempt=attempt, message=c.message[:300])
                     if c.reason == Reason.context_overflow:
                         raise ContextOverflow(c) from exc
                     has_next = pos + 1 < len(order)

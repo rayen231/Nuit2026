@@ -30,6 +30,13 @@ export function DiffText({ before, after, side }: { before: string; after: strin
   );
 }
 
+const REVIEW_LABEL: Record<string, string> = { supported: "revue : étayé", needs_attention: "revue : à vérifier", unsupported: "revue : non étayé" };
+export function ReviewBadge({ review }: { review?: { verdict: string; reason: string; reviewer: string; independent?: boolean } | null }) {
+  if (!review) return null;
+  const kind = review.verdict === "supported" ? "ok" : review.verdict === "needs_attention" ? "warn" : "sev-high";
+  return <span title={`${review.reason} (${review.reviewer})`}><Badge kind={kind}>🔎 {REVIEW_LABEL[review.verdict] ?? review.verdict}{review.independent === false ? " (même fournisseur)" : ""}</Badge></span>;
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }

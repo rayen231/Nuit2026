@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.documents import service as docs
 from app.findings import service as findings
+from app.quality import service as quality
 from app.tasks import events, service
 
 router = APIRouter(tags=["tasks"])
@@ -153,3 +154,11 @@ def set_finding_status(fid: str, body: StatusIn) -> dict:
         return findings.set_status(fid, body.status)  # type: ignore[arg-type]
     except LookupError as exc:
         raise HTTPException(404, "Finding not found") from exc
+
+
+@router.get("/documents/{doc_id}/quality")
+def quality_report(doc_id: str) -> dict:
+    try:
+        return quality.quality_report(doc_id)
+    except docs.NotFound as exc:
+        raise HTTPException(404, "Document not found") from exc

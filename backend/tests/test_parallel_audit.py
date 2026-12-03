@@ -137,3 +137,22 @@ def test_guard_caps_and_dedupes_tasks_and_downgrades_single_parallel():
     one = _guard(Plan(strategy="parallel", complexity="complex", tasks=[PlanTask(agent="quality", goal="g")]), "audit", [d])
     assert one.strategy == "single_agent"
     assert _fallback_plan("Fais un audit complet", [d]).strategy == "parallel"
+
+
+def test_quality_report_dimensions_are_explained_by_findings_not_scores(client, doc, monkeypatch):
+    test_full_audit_runs_three_agents_in_parallel_then_reviews(client, doc, monkeypatch)
+    q = client.get(f"/documents/{doc['id']}/quality").json()
+    dims = {d["dimension"]: d for d in q["dimensions"]}
+    assert dims["consistency"]["status"] == "issues_found" and dims["consistency"]["severity"]["high"] == 1
+    assert dims["completeness"]["status"] == "issues_found"
+    assert dims["language"]["status"] == "no_issues_found" and "quality" in dims["language"]["covered_by"]
+    assert dims["formatting"]["status"] == "no_issues_found"  # quality agent covers it, nothing found
+    assert dims["relevance"]["status"] in ("issues_found", "no_issues_found")  # completeness covers relevance
+    assert not any("score" in d for d in q["dimensions"])
+
+
+def test_review_records_whether_it_was_really_independent(client, doc, monkeypatch):
+    test_full_audit_runs_three_agents_in_parallel_then_reviews(client, doc, monkeypatch)
+    f = client.get(f"/documents/{doc['id']}/findings").json()[0]
+    # the fake slot is "fake:model": a provider that is not the authors' configured provider -> independent
+    assert f["review"]["independent"] is True and f["review"]["reviewer"] == "fake:model"

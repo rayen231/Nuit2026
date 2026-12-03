@@ -52,3 +52,9 @@ def test_cancellation_never_retried():
 def test_backoff_grows_capped_with_jitter():
     a, b = jittered_backoff(1), jittered_backoff(10)
     assert 2 <= a <= 3 and 60 <= b <= 90
+
+
+def test_malformed_tool_call_is_format_error_not_fallback():
+    c = classify_error(HttpErr("APIError: Tool call validation failed: attempted to call tool 'json' which was not in request.tools", 400))
+    assert c.reason == Reason.format_error and not c.should_fallback and not c.retryable
+    assert classify_error(HttpErr("Failed to call a function. Please adjust your prompt.", 400)).reason == Reason.format_error

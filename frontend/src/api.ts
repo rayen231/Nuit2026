@@ -14,7 +14,8 @@ export interface Structure {
   version: number; info: { title: string | null; language: string | null; page_count: number | null; families: string[] };
   outline: { id: string; level: number; title: string; page: number | null }[]; elements: Element[];
 }
-export interface Validation { schema_valid: boolean; fact_preservation: string; issues: string[]; confidence?: number | null }
+export interface Review { verdict: "supported" | "needs_attention" | "unsupported"; reason: string; reviewer: string; independent?: boolean }
+export interface Validation { schema_valid: boolean; fact_preservation: string; issues: string[]; confidence?: number | null; review?: Review }
 export interface Alternative { id: string; content: Record<string, unknown>; original: unknown; explanation: string; validation: Validation }
 export interface Evidence { source_id: string; location: string; explanation: string }
 export interface Proposal {
@@ -27,7 +28,9 @@ export interface FindingEvidence { element_id: string; quote: string; explanatio
 export interface Finding {
   id: string; document_id: string; task_id: string | null; agent: string | null; finding_type: string;
   severity: "low" | "medium" | "high"; description: string; evidence: FindingEvidence[]; status: string; created_at: string;
+  dimension: string | null; review: Review | null;
 }
+export interface QualityDim { dimension: string; question: string; status: "issues_found" | "no_issues_found" | "not_assessed"; findings: number; severity: { high: number; medium: number; low: number }; covered_by: string[] }
 export interface Plan { strategy: string; complexity: string; rationale: string; tasks: { agent: string; goal: string; document_ids: string[] }[] }
 export interface Task {
   id: string; kind: string; parent_task_id: string | null; agent: string | null; input: string; status: string;
@@ -73,6 +76,7 @@ export const api = {
   createExport: (id: string, format: string, version?: number) => post<ExportRec>(`/documents/${id}/exports`, { format, version }),
   proposals: (id: string) => req<Proposal[]>(`/documents/${id}/proposals`),
   findings: (id: string) => req<Finding[]>(`/documents/${id}/findings`),
+  quality: (id: string) => req<{ dimensions: QualityDim[]; note: string }>(`/documents/${id}/quality`),
   setFindingStatus: (fid: string, status: string) => req<Finding>(`/findings/${fid}/status`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) }),
   approve: (pid: string, alternative_id: string, confirm = false) => post<Proposal>(`/proposals/${pid}/approve`, { alternative_id, confirm }),
   reject: (pid: string, reason = "") => post<Proposal>(`/proposals/${pid}/reject`, { reason }),

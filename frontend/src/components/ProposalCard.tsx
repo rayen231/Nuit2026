@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Alternative, Proposal } from "../api";
-import { Badge, DiffText, StatusBadge } from "./ui";
+import { Badge, DiffText, ReviewBadge, StatusBadge } from "./ui";
 
 const OP_LABEL: Record<string, string> = {
   replace_paragraph: "Remplacer un paragraphe", insert_section: "Insérer une section", delete_section: "Supprimer",
@@ -79,9 +79,11 @@ export function ProposalCard({ p, chosen, onChoose, checked, onCheck, actions, c
         <Badge>base v{p.base_version}</Badge>
         {p.source === "manual" && <Badge>manuelle</Badge>}
         <span className="spacer" />
+        <ReviewBadge review={p.validation.review} />
         {p.validation.confidence != null && <Badge>confiance {Math.round(p.validation.confidence * 100)}%</Badge>}
       </header>
       {p.rationale && <p className="rationale">{p.rationale}</p>}
+      {p.validation.review && p.validation.review.verdict !== "supported" && <div className="warnbox">Relecteur indépendant ({p.validation.review.reviewer}) : {p.validation.review.reason}</div>}
       {p.stale && <div className="warnbox">Basée sur la v{p.base_version} alors que le document est en v{currentVersion}. L'application est bloquée sauf rebasage explicite (refusé si la cible a changé).</div>}
       {p.error && <div className="error">{p.error}</div>}
 

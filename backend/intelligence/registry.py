@@ -34,7 +34,7 @@ read_element / search_document); check totals with sum_table_column instead of m
 record issues with report_finding; propose fixes with propose_replace_paragraph (2-3 meaningfully
 different alternatives: faithful correction, clearer, shorter), propose_insert_section (missing
 sections) or propose_delete_section (only when asked). Keep proposals small and independent.
-When finished, reply ONLY with the JSON requested by the output contract.
+When finished, finish with the output contract.
 {COMMON_RULES}"""
 
 DIRECT_PROMPT = f"""You are the DocAgent assistant answering a simple question about a document using
@@ -59,7 +59,7 @@ quote; do not re-run checks the audit already did. Be efficient: record findings
 them (finding_type="data_quality", evidence quote copied verbatim from an affected
 row). Propose safe fixes with propose_cell_changes (mechanical normalisations) and propose_delete_rows
 (exact duplicates only). Never invent values for missing or invalid data; leave those to a human.
-When finished, reply ONLY with the JSON requested by the output contract.
+When finished, finish with the output contract.
 {COMMON_RULES}"""
 
 
@@ -93,6 +93,7 @@ AGENT_REGISTRY: dict[str, AgentSpec] = {
                             "propose_insert_section", "propose_delete_section"],
         skill_categories={"shared", "textual"},
         system_prompt=TEXTUAL_PROMPT,
+        dimensions=["clarity", "language", "structure"],
         limits=AgentLimits(max_iterations=16, max_seconds=240),
     ),
 }
@@ -110,7 +111,7 @@ missing sections are handled by other agents: do not report them.
 Workflow: get_document_info, read the sections, then in ONE step record all findings
 (report_finding, with `dimension`), then in ONE step propose targeted fixes for the worst language/clarity
 problems (propose_replace_paragraph, 2 alternatives, facts unchanged). If the text is already good, say
-so and create nothing. Reply ONLY with the JSON of the output contract.
+so and create nothing. Finish with the output contract.
 {COMMON_RULES}""",
     dimensions=["clarity", "language", "structure", "formatting"],
     limits=AgentLimits(max_iterations=14, max_seconds=240))
@@ -128,7 +129,7 @@ and totals must add up. Style and missing sections are handled by other agents.
 Workflow: get_document_info; list the checkable facts; use search_document to find each mention;
 recompute totals with sum_table_column; then in ONE step record every contradiction with
 report_finding (`dimension` consistency or accuracy; evidence quotes from BOTH places, verbatim).
-You do not propose edits. Reply ONLY with the JSON of the output contract.
+You do not propose edits. Finish with the output contract.
 {COMMON_RULES}""",
     dimensions=["consistency", "accuracy"],
     limits=AgentLimits(max_iterations=14, max_seconds=240))
@@ -147,7 +148,7 @@ Workflow: get_document_info (outline), decide the document type and its expected
 in ONE step with report_finding (finding_type missing_info, `dimension` completeness; evidence = the
 nearest existing heading/paragraph), then propose a neutral skeleton for missing MANDATORY sections with
 propose_insert_section (heading + "À compléter" style placeholders only, never invented content).
-Reply ONLY with the JSON of the output contract.
+Finish with the output contract.
 {COMMON_RULES}""",
     dimensions=["completeness", "relevance"],
     limits=AgentLimits(max_iterations=14, max_seconds=240))
@@ -162,6 +163,7 @@ AGENT_REGISTRY["structured_data"] = AgentSpec(
            "propose_cell_changes", "propose_delete_rows"],
     skill_categories={"shared", "structured-data"},
     system_prompt=STRUCTURED_PROMPT,
+    dimensions=["accuracy", "formatting", "completeness"],
     model_role="structured_data_analysis",
     limits=AgentLimits(max_iterations=22, max_seconds=300),
 )
@@ -188,7 +190,7 @@ text really supports the claim (a contradiction needs two genuinely conflicting 
 For each PROPOSAL: compare original and the recommended alternative; check that every number, date,
 name and commitment is preserved, nothing is invented, and the meaning is unchanged except for the fix
 stated in the rationale (the backend's deterministic fact-check issues are provided: weigh them).
-Give ONE short sentence of reason per item, in the document's language. Reply ONLY with the JSON of the
+Give ONE short sentence of reason per item, in the document's language. Finish with the
 output contract, one verdict per item id given.
 {COMMON_RULES}""")
 

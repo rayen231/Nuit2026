@@ -1,15 +1,32 @@
 import { useEffect, useState } from "react";
-import { api, type Doc, type Finding, type Proposal } from "../api";
+import { api, type Doc, type Finding, type Proposal, type QualityDim } from "../api";
 import { ProposalCard, type CardActions } from "./ProposalCard";
-import { Badge, Empty, StatusBadge } from "./ui";
+import { Badge, Empty, ReviewBadge, StatusBadge } from "./ui";
 
-function FindingsPanel({ findings, onChange }: { findings: Finding[]; onChange: () => void }) {
-  if (findings.length === 0) return <Empty>Aucun constat pour l'instant.</Empty>;
+const DIM_LABEL: Record<string, string> = { completeness: "Complétude", clarity: "Clarté", consistency: "Cohérence", accuracy: "Exactitude", structure: "Structure", language: "Langue", formatting: "Mise en forme", relevance: "Pertinence" };
+
+function QualityGrid({ dims }: { dims: QualityDim[] }) {
+  if (!dims.some((d) => d.status !== "not_assessed")) return null;
+  return (
+    <div className="qgrid">
+      {dims.map((d) => (
+        <div key={d.dimension} className={`qcell ${d.status}`} title={`${d.question}${d.covered_by.length ? ` (agents : ${d.covered_by.join(", ")})` : ""}`}>
+          <b>{DIM_LABEL[d.dimension] ?? d.dimension}</b>
+          <span>{d.status === "issues_found" ? `${d.findings} constat(s)` : d.status === "no_issues_found" ? "RAS" : "non évalué"}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FindingsPanel({ findings, dims, onChange }: { findings: Finding[]; dims: QualityDim[]; onChange: () => void }) {
+  if (findings.length === 0 && !dims.some((d) => d.status !== "not_assessed")) return <Empty>Aucun constat pour l'instant.</Empty>;
   return (
     <div className="findings">
+      <QualityGrid dims={dims} />
       {findings.map((f) => (
         <div key={f.id} className={`finding sev-${f.severity} ${f.status}`}>
-          <div className="fhead"><Badge kind={`sev-${f.severity}`}>{f.severity}</Badge> <Badge>{f.finding_type}</Badge> <StatusBadge status={f.status} /></div>
+          <div className="fhead"><Badge kind={`sev-${f.severity}`}>{f.severity}</Badge> <Badge>{f.finding_type}</Badge> {f.dimension && <Badge>{DIM_LABEL[f.dimension] ?? f.dimension}</Badge>} {f.agent && <Badge>{f.agent}</Badge>} <StatusBadge status={f.status} /> <ReviewBadge review={f.review} /></div>
           <p>{f.description}</p>
           {f.evidence.map((e, i) => (
             <blockquote key={i}><q>{e.quote}</q><small>{e.element_id} · {e.location} {e.verified && "· ✓ citation vérifiée"}</small></blockquote>
@@ -27,6 +44,7 @@ function FindingsPanel({ findings, onChange }: { findings: Finding[]; onChange: 
 export function Review({ doc, refreshKey, onChanged }: { doc: Doc; refreshKey: number; onChanged: () => void }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
+  const [dims, setDims] = useState<QualityDim[]>([]);
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -34,8 +52,8 @@ export function Review({ doc, refreshKey, onChanged }: { doc: Doc; refreshKey: n
   const [tab, setTab] = useState<"proposals" | "findings">("proposals");
 
   const load = async () => {
-    const [p, f] = await Promise.all([api.proposals(doc.id), api.findings(doc.id)]);
-    setProposals(p); setFindings(f);
+    const [p, f, q] = await Promise.all([api.proposals(doc.id), api.findings(doc.id), api.quality(doc.id)]);
+    setProposals(p); setFindings(f); setDims(q.dimensions);
   };
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [doc.id, refreshKey]);
 
@@ -84,7 +102,7 @@ export function Review({ doc, refreshKey, onChanged }: { doc: Doc; refreshKey: n
       </div>
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
-      {tab === "findings" ? <FindingsPanel findings={findings} onChange={() => void load()} /> : (
+      {tab === "findings" ? <FindingsPanel findings={findings} dims={dims} onChange={() => void load()} /> : (
         <>
           {(selected.length > 0 || approved.length > 0) && (
             <div className="bulkbar">
