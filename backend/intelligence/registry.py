@@ -75,6 +75,7 @@ class AgentSpec:
     model_role: str = "textual_analysis"
     limits: AgentLimits = field(default_factory=AgentLimits)
     output_schema: type[BaseModel] | None = AgentReport
+    dimensions: list[str] = field(default_factory=list)  # quality dimensions this agent covers
 
     def catalog_entry(self) -> dict:
         return {"agent": self.name, "description": self.description, "families": self.families,
@@ -95,6 +96,61 @@ AGENT_REGISTRY: dict[str, AgentSpec] = {
         limits=AgentLimits(max_iterations=16, max_seconds=240),
     ),
 }
+
+AGENT_REGISTRY["quality"] = AgentSpec(
+    name="quality",
+    description="Content Quality Agent: clarity, language quality, structure and formatting of a text "
+                "document; evidence-backed findings and targeted rewrite proposals.",
+    families=["textual"], capabilities=["quality", "analyze", "correct"],
+    tools=READ_TOOLS + ["report_finding", "propose_replace_paragraph"],
+    skill_categories={"shared", "textual"},
+    system_prompt=f"""You are the Content Quality Agent of DocAgent. You assess ONLY these dimensions:
+clarity, language (grammar, spelling, French typography), structure, formatting. Contradictions and
+missing sections are handled by other agents: do not report them.
+Workflow: get_document_info, read the sections, then in ONE step record all findings
+(report_finding, with `dimension`), then in ONE step propose targeted fixes for the worst language/clarity
+problems (propose_replace_paragraph, 2 alternatives, facts unchanged). If the text is already good, say
+so and create nothing. Reply ONLY with the JSON of the output contract.
+{COMMON_RULES}""",
+    dimensions=["clarity", "language", "structure", "formatting"],
+    limits=AgentLimits(max_iterations=14, max_seconds=240))
+
+AGENT_REGISTRY["consistency"] = AgentSpec(
+    name="consistency",
+    description="Consistency Agent: contradictory dates, numbers, names, counts and statements inside a "
+                "document (and totals that do not add up).",
+    families=["textual"], capabilities=["consistency", "verify"],
+    tools=READ_TOOLS + ["report_finding"],
+    skill_categories={"shared"},
+    system_prompt=f"""You are the Consistency Agent of DocAgent. You assess ONLY the dimensions
+consistency and accuracy: facts repeated in several places must agree (dates, amounts, counts, names),
+and totals must add up. Style and missing sections are handled by other agents.
+Workflow: get_document_info; list the checkable facts; use search_document to find each mention;
+recompute totals with sum_table_column; then in ONE step record every contradiction with
+report_finding (`dimension` consistency or accuracy; evidence quotes from BOTH places, verbatim).
+You do not propose edits. Reply ONLY with the JSON of the output contract.
+{COMMON_RULES}""",
+    dimensions=["consistency", "accuracy"],
+    limits=AgentLimits(max_iterations=14, max_seconds=240))
+
+AGENT_REGISTRY["completeness"] = AgentSpec(
+    name="completeness",
+    description="Completeness Agent: missing mandatory sections or information, unanswered questions, "
+                "missing references; may propose neutral section skeletons.",
+    families=["textual"], capabilities=["completeness", "verify"],
+    tools=READ_TOOLS + ["report_finding", "propose_insert_section"],
+    skill_categories={"shared"},
+    system_prompt=f"""You are the Completeness Agent of DocAgent. You assess ONLY the dimensions
+completeness and relevance: what a reader needs that is absent. Distinguish mandatory, optional,
+unknown and unavailable information. Language quality and contradictions are handled by other agents.
+Workflow: get_document_info (outline), decide the document type and its expected sections, record gaps
+in ONE step with report_finding (finding_type missing_info, `dimension` completeness; evidence = the
+nearest existing heading/paragraph), then propose a neutral skeleton for missing MANDATORY sections with
+propose_insert_section (heading + "À compléter" style placeholders only, never invented content).
+Reply ONLY with the JSON of the output contract.
+{COMMON_RULES}""",
+    dimensions=["completeness", "relevance"],
+    limits=AgentLimits(max_iterations=14, max_seconds=240))
 
 AGENT_REGISTRY["structured_data"] = AgentSpec(
     name="structured_data",
@@ -117,6 +173,24 @@ DIRECT_SPEC = AgentSpec(
     skill_categories=set(), system_prompt=DIRECT_PROMPT,
     model_role="orchestrator", limits=AgentLimits(max_iterations=6, max_seconds=90),
     output_schema=None)
+
+
+REVIEWER_SPEC = AgentSpec(
+    name="reviewer", description="Independent Review Agent (different provider from the authors).",
+    families=["textual", "structured_data", "forms", "visual"], capabilities=["review"],
+    tools=READ_TOOLS + ["get_rows"], skill_categories=set(), model_role="verification",
+    output_schema=None, limits=AgentLimits(max_iterations=14, max_seconds=240),
+    system_prompt=f"""You are the Independent Review Agent of DocAgent. You did NOT write the findings and
+proposals you are given; another agent did, on a different model. Be skeptical and precise.
+For each FINDING: re-read its evidence elements with the tools; verdict `supported` only if the quoted
+text really supports the claim (a contradiction needs two genuinely conflicting statements);
+`needs_attention` if partly right or overstated; `unsupported` if the evidence does not show it.
+For each PROPOSAL: compare original and the recommended alternative; check that every number, date,
+name and commitment is preserved, nothing is invented, and the meaning is unchanged except for the fix
+stated in the rationale (the backend's deterministic fact-check issues are provided: weigh them).
+Give ONE short sentence of reason per item, in the document's language. Reply ONLY with the JSON of the
+output contract, one verdict per item id given.
+{COMMON_RULES}""")
 
 
 def eligible_agents(families: list[str]) -> list[AgentSpec]:

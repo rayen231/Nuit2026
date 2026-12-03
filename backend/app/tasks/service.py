@@ -164,10 +164,33 @@ def build_deps(tid: str, stream: TaskStream) -> Deps:
         _set_status(cid, status, output={"summary": summary}, exit_reason=run.exit_reason,
                     error=run.error, tokens=run.tokens, completed_at=_now())
 
+    def collect_artifacts(root: str) -> dict:
+        with db.read() as conn:
+            ids = [root] + [r["id"] for r in conn.execute("SELECT id FROM tasks WHERE parent_task_id=?", (root,))]
+            marks = ",".join("?" * len(ids))
+            f = [dict(r) for r in conn.execute(
+                f"SELECT id, finding_type, severity, description, evidence FROM findings WHERE task_id IN ({marks})", ids)]
+            p = [dict(r) for r in conn.execute(
+                f"SELECT id, operation, target, original, rationale, validation, recommended_alternative FROM proposals WHERE task_id IN ({marks})", ids)]
+        for x in f:
+            x["evidence"] = json.loads(x["evidence"])
+        for x in p:
+            x["target"], x["original"] = json.loads(x["target"]), json.loads(x["original"] or "null")
+            x["deterministic_check"] = json.loads(x.pop("validation"))
+            with db.read() as conn:
+                alt = conn.execute("SELECT content FROM proposal_alternatives WHERE proposal_id=? AND id=?",
+                                   (x["id"], x.pop("recommended_alternative"))).fetchone()
+            x["recommended"] = json.loads(alt["content"]) if alt else None
+        return {"findings": f, "proposals": p}
+
+    def save_review(kind: str, item_id: str, review: dict) -> None:
+        (findings.save_review if kind == "finding" else proposals.save_review)(item_id, review)
+
     return Deps(load_doc=load_doc, create_proposal=create_proposal, create_finding=create_finding,
                 chain_factory=get_model_chain, emit=stream,
                 is_cancelled=lambda: tid in CANCEL_FLAGS, start_child=start_child,
-                finish_child=finish_child, root_task_id=tid)
+                finish_child=finish_child, collect_artifacts=collect_artifacts,
+                save_review=save_review, root_task_id=tid)
 
 
 def _artifacts(tid: str) -> dict:

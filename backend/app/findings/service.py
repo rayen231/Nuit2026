@@ -91,12 +91,21 @@ def verify_evidence(canon: CanonicalDocument, evidence: list[EvidenceIn]) -> lis
 def create_finding(doc_id: str, canon: CanonicalDocument, f: FindingIn, task_id: str | None,
                    agent: str | None) -> dict:
     evidence = verify_evidence(canon, f.evidence)
-    dup = find_duplicate(doc_id, f, evidence)
-    if dup:
-        return {**dup, "deduplicated": True}
     fid = f"FND-{uuid.uuid4().hex[:8].upper()}"
     now = datetime.now(UTC).isoformat()
-    with db.write() as conn:
+    with db.write() as conn:  # duplicate check + insert are atomic (parallel agents race otherwise)
+        existing = [_row(r) for r in conn.execute("SELECT * FROM findings WHERE document_id=?", (doc_id,))]
+        dup = find_duplicate(existing, f, evidence)
+        if dup:  # merge: keep the most specific type, the highest severity, fill the dimension
+            rank = {"low": 0, "medium": 1, "high": 2}
+            merged = {
+                "finding_type": f.finding_type if dup["finding_type"] == "other" else dup["finding_type"],
+                "severity": max(dup["severity"], f.severity, key=lambda x: rank[x]),
+                "dimension": dup.get("dimension") or f.dimension,
+            }
+            conn.execute("UPDATE findings SET finding_type=?, severity=?, dimension=? WHERE id=?",
+                         (merged["finding_type"], merged["severity"], merged["dimension"], dup["id"]))
+            return {**dup, **merged, "deduplicated": True}
         conn.execute(
             "INSERT INTO findings (id, document_id, task_id, agent, finding_type, severity,"
             " description, evidence, confidence, status, dimension, created_at) VALUES (?,?,?,?,?,?,?,?,?,'open',?,?)",
@@ -114,15 +123,27 @@ def _row(r) -> dict:
     return d
 
 
-def find_duplicate(doc_id: str, f: FindingIn, evidence: list[dict]) -> dict | None:
-    """Aggregation across parallel agents: same issue on the same evidence is recorded once."""
+def _tokens(text: str) -> set[str]:
+    return {t for t in re.findall(r"\w+", _fold(text)) if len(t) > 3 or t.isdigit()}
+
+
+def find_duplicate(existing_rows: list[dict], f: FindingIn, evidence: list[dict]) -> dict | None:
+    """Aggregation across parallel agents: the same issue on the same evidence is recorded once."""
     elems = {e["element_id"] for e in evidence}
-    for existing in list_findings(doc_id):
+    mine = _tokens(f.description)
+    for existing in existing_rows:
         if existing["status"] in ("dismissed", "resolved"):
             continue
-        shared = elems & {e["element_id"] for e in existing["evidence"]}
-        similar = difflib.SequenceMatcher(None, _fold(f.description), _fold(existing["description"])).ratio()
-        if (shared and similar >= 0.55) or similar >= 0.85:
+        theirs_elems = {e["element_id"] for e in existing["evidence"]}
+        theirs = _tokens(existing["description"])
+        jacc = len(mine & theirs) / len(mine | theirs) if mine | theirs else 0.0
+        ratio = difflib.SequenceMatcher(None, _fold(f.description), _fold(existing["description"])).ratio()
+        score = max(jacc, ratio)
+        if elems == theirs_elems and score >= 0.4:
+            return existing  # same evidence, reworded description
+        if elems & theirs_elems and score >= 0.6:
+            return existing
+        if score >= 0.9:
             return existing
     return None
 

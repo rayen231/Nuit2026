@@ -24,3 +24,13 @@ class Plan(BaseModel):
     complexity: Literal["simple", "medium", "complex"] = "medium"
     rationale: str = ""
     tasks: list[PlanTask] = Field(default_factory=list)
+
+
+class ReviewItem(BaseModel):
+    id: str = Field(description="Finding id (FND-...) or proposal id (PROP-...)")
+    verdict: Literal["supported", "needs_attention", "unsupported"]
+    reason: str = Field(description="One sentence, same language as the document")
+
+
+class ReviewReport(BaseModel):
+    verdicts: list[ReviewItem]
