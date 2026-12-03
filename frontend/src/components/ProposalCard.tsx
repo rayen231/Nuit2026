@@ -54,6 +54,7 @@ export interface CardActions {
   approve: (pid: string, alt: string, confirm: boolean) => Promise<void>;
   reject: (pid: string) => Promise<void>;
   regenerate: (pid: string, instruction: string) => Promise<void>;
+  manual: (pid: string, text: string) => Promise<void>;
   apply: (p: Proposal, rebase: boolean) => Promise<void>;
 }
 
@@ -65,6 +66,7 @@ export function ProposalCard({ p, chosen, onChoose, checked, onCheck, actions, c
   const [instruction, setInstruction] = useState("");
   const [showRegen, setShowRegen] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [manual, setManual] = useState<string | null>(null);
   const alt = p.alternatives.find((a) => a.id === chosen) ?? p.alternatives[0];
   const pending = p.status === "pending_review";
   const destructive = p.operation === "delete_section" || p.operation === "delete_rows";
@@ -111,12 +113,21 @@ export function ProposalCard({ p, chosen, onChoose, checked, onCheck, actions, c
           <button className="primary" disabled={busy !== null || (destructive && !confirm)} onClick={() => void run("approve", () => actions.approve(p.id, alt.id, confirm))}>Approuver cette option</button>
           <button className="ghost" disabled={busy !== null} onClick={() => void run("reject", () => actions.reject(p.id))}>Rejeter</button>
           {p.operation === "replace_paragraph" && <button className="ghost" disabled={busy !== null} onClick={() => setShowRegen((v) => !v)}>Autre option…</button>}
+          {["replace_paragraph", "set_form_field", "set_metadata"].includes(p.operation) && <button className="ghost" disabled={busy !== null} onClick={() => setManual(String((alt?.content as { text?: string })?.text ?? ""))}>Modifier à la main</button>}
         </footer>
       )}
       {pending && showRegen && (
         <div className="regen">
           <input value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Consigne (ex. plus formel, plus court)" />
           <button className="primary" disabled={busy !== null} onClick={() => void run("regen", async () => { await actions.regenerate(p.id, instruction); setShowRegen(false); setInstruction(""); })}>{busy === "regen" ? "Génération…" : "Générer"}</button>
+        </div>
+      )}
+      {pending && manual !== null && (
+        <div className="regen manual">
+          <textarea value={manual} onChange={(e) => setManual(e.target.value)} rows={4} />
+          <div><button className="primary" disabled={busy !== null || !manual.trim()} onClick={() => void run("manual", async () => { await actions.manual(p.id, manual); setManual(null); })}>Créer une proposition manuelle</button>
+            <button className="ghost" onClick={() => setManual(null)}>Annuler</button>
+            <small className="muted"> Votre texte devient une nouvelle proposition, validée comme les autres, à approuver avant application.</small></div>
         </div>
       )}
       {p.status === "approved" && (

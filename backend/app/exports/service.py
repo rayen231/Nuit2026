@@ -12,6 +12,7 @@ from app.documents import service as docs
 from document_engine.canonical import CanonicalDocument
 
 FORMATS = {"md": "text/markdown", "txt": "text/plain", "json": "application/json", "pdf": "application/pdf",
+           "csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 
 
@@ -97,7 +98,97 @@ def render_pdf_form(canon: CanonicalDocument, original: bytes) -> bytes:
     return out
 
 
-RENDER = {"md": render_md, "txt": render_txt, "docx": render_docx, "json": render_json}
+def _tables(canon: CanonicalDocument) -> list[tuple[str, list[list[str]]]]:
+    out, name = [], "Feuille"
+    for e in canon.elements:
+        if e.type == "heading":
+            name = e.content
+        elif e.type == "table" and e.data.get("rows"):
+            out.append((name, e.data["rows"]))
+    return out
+
+
+def render_csv(canon: CanonicalDocument) -> bytes:
+    import csv as _csv
+
+    tables = _tables(canon)
+    if not tables:
+        raise ExportError("This document has no table to export as CSV")
+    buf = io.StringIO()
+    w = _csv.writer(buf, delimiter=";")
+    w.writerows(tables[0][1])  # first table; use XLSX for several tables
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")  # BOM: Excel opens accents correctly
+
+
+def render_xlsx(canon: CanonicalDocument) -> bytes:
+    from openpyxl import Workbook
+
+    tables = _tables(canon)
+    if not tables:
+        raise ExportError("This document has no table to export as XLSX")
+    wb = Workbook()
+    wb.remove(wb.active)
+    used: set[str] = set()
+    for name, rows in tables:
+        title = re.sub(r"[\[\]:*?/\\]", "_", name)[:28] or "Feuille"
+        while title in used:
+            title = title[:25] + f"_{len(used)}"
+        used.add(title)
+        ws = wb.create_sheet(title)
+        for r in rows:
+            ws.append([_num(c) for c in r])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _num(v: str):
+    t = v.strip().replace("\u00a0", "").replace(" ", "")
+    if re.fullmatch(r"-?\d+", t):
+        return int(t)
+    if re.fullmatch(r"-?\d+[.,]\d+", t):
+        return float(t.replace(",", "."))
+    return v
+
+
+def render_pdf_text(canon: CanonicalDocument) -> bytes:
+    """Readable PDF of the canonical document (ReportLab): headings, paragraphs, lists, tables."""
+    from xml.sax.saxutils import escape
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    styles = getSampleStyleSheet()
+    body = ParagraphStyle("b", parent=styles["BodyText"], fontName="Helvetica", fontSize=10.5, leading=14)
+    flow = []
+    for e in canon.elements:
+        if e.type == "heading":
+            flow.append(Paragraph(escape(e.content), styles[f"Heading{min(e.level or 1, 3)}"]))
+        elif e.type == "list_item":
+            flow.append(Paragraph("• " + escape(e.content), body))
+        elif e.type == "table" and e.data.get("rows"):
+            rows = [[Paragraph(escape(c), body) for c in r] for r in e.data["rows"][:200]]
+            t = Table(rows, repeatRows=1)
+            t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+                                   ("BACKGROUND", (0, 0), (-1, 0), colors.whitesmoke)]))
+            flow += [Spacer(1, 4), t, Spacer(1, 6)]
+        elif e.type == "field":
+            flow.append(Paragraph(f"<b>{escape(str(e.data.get('label') or e.data.get('name')))}</b> : {escape(e.content) or '—'}", body))
+        elif e.type == "image":
+            flow.append(Paragraph(f"<i>[Image] {escape(e.content[:300])}</i>", body))
+        else:
+            flow.append(Paragraph(escape(e.content), body))
+    if not flow:
+        raise ExportError("Nothing to export")
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4, title=canon.info.title or "Document").build(flow)
+    return buf.getvalue()
+
+
+RENDER = {"md": render_md, "txt": render_txt, "docx": render_docx, "json": render_json,
+          "csv": render_csv, "xlsx": render_xlsx}
 
 
 def create_export(doc_id: str, fmt: str, version: int | None = None, user: str = docs.DEFAULT_USER) -> dict:
@@ -112,9 +203,10 @@ def create_export(doc_id: str, fmt: str, version: int | None = None, user: str =
     path = get_settings().data_dir / key
     path.parent.mkdir(parents=True, exist_ok=True)
     if fmt == "pdf":
-        if doc["source_format"] != "pdf" or "forms" not in doc["families"]:
-            raise ExportError("PDF export is available for fillable PDF forms only")
-        content = render_pdf_form(canon, (get_settings().data_dir / doc["original_key"]).read_bytes())
+        if doc["source_format"] == "pdf" and "forms" in doc["families"]:  # fillable form: write values into the original
+            content = render_pdf_form(canon, (get_settings().data_dir / doc["original_key"]).read_bytes())
+        else:
+            content = render_pdf_text(canon)
     else:
         content = RENDER[fmt](canon)
     path.write_bytes(content)

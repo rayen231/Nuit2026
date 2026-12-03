@@ -25,7 +25,9 @@ curl localhost:8000/documents/<id>/versions                 # version 0 = initia
 
 Supported: PDF (born-digital, scanned, fillable forms), DOCX, TXT, MD, CSV/TSV/XLSX, JSON forms and images (OCR + description via Gemini vision, per-region confidence, embedded images in PDF/DOCX described). Images are read-only. Data lives in `./data` (git-ignored).
 
-## Use the app (stage 4)
+## Use the app
+
+A guided scenario is in [docs/DEMO.md](docs/DEMO.md). In short:
 
 Open http://localhost:5173, drop `fixtures/rapport_projet.pdf`, click the suggested analysis, watch the
 agents work live, then review proposals in **Relecture** (diff, alternatives, evidence), approve,

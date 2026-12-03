@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app.config import get_settings
-from app.documents import service
+from app.documents import service, versioning
 from app.exports import service as exports
 from document_engine.detect import UnsupportedFile
 from document_engine.pipeline import NotYetSupported
@@ -153,3 +153,21 @@ def get_attachment(aid: str) -> FileResponse:
     except service.NotFound as exc:
         raise HTTPException(404, "Attachment not found") from exc
     return FileResponse(get_settings().data_dir / a["storage_key"], media_type=a["mime"])
+
+
+@router.post("/{doc_id}/versions/{version}/restore", status_code=201)
+def restore(doc_id: str, version: int) -> dict:
+    try:
+        return versioning.restore_version(doc_id, version)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Document or version not found") from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/{doc_id}/diff")
+def diff(doc_id: str, a: int, b: int) -> dict:
+    try:
+        return versioning.diff_versions(doc_id, a, b)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Document or version not found") from exc

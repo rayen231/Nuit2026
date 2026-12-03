@@ -82,6 +82,9 @@ export const api = {
   setFindingStatus: (fid: string, status: string) => req<Finding>(`/findings/${fid}/status`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) }),
   approve: (pid: string, alternative_id: string, confirm = false) => post<Proposal>(`/proposals/${pid}/approve`, { alternative_id, confirm }),
   reject: (pid: string, reason = "") => post<Proposal>(`/proposals/${pid}/reject`, { reason }),
+  manualEdit: (pid: string, content: string) => post<Proposal>(`/proposals/${pid}/manual-edit`, { content }),
+  restore: (docId: string, version: number) => post<{ version: number }>(`/documents/${docId}/versions/${version}/restore`),
+  diff: (docId: string, a: number, b: number) => req<{ changes: { kind: string; element_id: string; type: string; before?: string; after?: string; location?: string }[] }>(`/documents/${docId}/diff?a=${a}&b=${b}`),
   regenerate: (pid: string, instruction = "") => post<Proposal>(`/proposals/${pid}/regenerate`, { instruction }),
   apply: (docId: string, proposal_ids: string[], rebase = false) =>
     post<{ version: number; applied: string[] }>(`/documents/${docId}/proposals/apply`, { proposal_ids, rebase }, { "Idempotency-Key": crypto.randomUUID() }),

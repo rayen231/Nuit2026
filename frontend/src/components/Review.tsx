@@ -67,6 +67,7 @@ export function Review({ doc, docs, refreshKey, onChanged }: { doc: Doc; docs: D
     approve: (pid, alt, confirm) => wrap(() => api.approve(pid, alt, confirm))(),
     reject: (pid) => wrap(() => api.reject(pid))(),
     regenerate: (pid, instr) => wrap(() => api.regenerate(pid, instr))(),
+    manual: (pid, text) => wrap(() => api.manualEdit(pid, text))(),
     apply: (p, rebase) => wrap(async () => { const r = await api.apply(doc.id, [p.id], rebase); setNotice(`Version ${r.version} créée.`); })(),
   };
 

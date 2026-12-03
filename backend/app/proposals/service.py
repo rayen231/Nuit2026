@@ -399,3 +399,20 @@ def add_alternatives(pid: str, items: list[dict], user: str = DEFAULT_USER) -> d
         db.audit(conn, "agent", "regenerate", "alternatives_added", "proposal", pid,
                  p["document_id"], {"count": len(items)})
     return get_proposal(pid)
+
+
+def manual_edit(pid: str, content: dict | str, user: str = DEFAULT_USER) -> dict:
+    """A human's own wording becomes a NEW proposal (validated like any other); the original is cancelled."""
+    old = get_proposal(pid)
+    if old["status"] != "pending_review":
+        raise ProposalError(409, "bad_status", f"Proposal is {old['status']}, not pending_review")
+    new = create_proposal(ProposalCreate(
+        document_id=old["document_id"], base_version=old["base_version"], operation=Operation(old["operation"]),
+        target=old["target"], alternatives=[{"content": content, "explanation": "Modification manuelle"}],
+        rationale=f"Modification manuelle de {pid}. " + (old["rationale"] or ""), evidence=old["evidence"],
+        source="manual"), actor=user)
+    with db.write() as conn:
+        conn.execute("UPDATE proposals SET status='cancelled', error=?, updated_at=? WHERE id=?",
+                     (f"Remplacée par la proposition manuelle {new['id']}", _now(), pid))
+        db.audit(conn, "user", user, "proposal_replaced_by_manual", "proposal", pid, old["document_id"], {"new": new["id"]})
+    return new

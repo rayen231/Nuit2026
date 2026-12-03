@@ -108,3 +108,5 @@ button { cursor: pointer; } button:disabled { opacity: .5; cursor: not-allowed; 
 .attachchip img { width: 26px; height: 26px; object-fit: cover; border-radius: 4px; } .attachchip button { background: none; border: 0; color: var(--muted); font-size: 15px; }
 
 .attachchip.on { background: color-mix(in srgb, var(--brand) 16%, transparent); outline: 1px solid var(--brand); } .attachchip input { margin: 0; }
+
+.manual { flex-direction: column; } .manual textarea { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); font: inherit; }

@@ -122,3 +122,15 @@ async def regenerate(pid: str, body: RegenerateIn) -> dict:
         return await regen.regenerate(pid, body.instruction)
     except ProposalError as exc:
         raise _err(exc) from exc
+
+
+class ManualIn(BaseModel):
+    content: dict | str  # text for text operations; JSON content otherwise
+
+
+@router.post("/proposals/{pid}/manual-edit", status_code=201)
+def manual_edit(pid: str, body: ManualIn) -> dict:
+    try:
+        return service.manual_edit(pid, body.content)
+    except ProposalError as exc:
+        raise _err(exc) from exc
