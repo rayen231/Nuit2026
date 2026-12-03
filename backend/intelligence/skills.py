@@ -38,8 +38,8 @@ def parse_frontmatter(text: str) -> tuple[dict, str]:
     try:
         meta = yaml.safe_load(raw)
         if not isinstance(meta, dict):
-            raise ValueError
-    except (yaml.YAMLError, ValueError):
+            raise TypeError
+    except (yaml.YAMLError, TypeError):
         meta = {}
         for line in raw.splitlines():
             if ":" in line:
