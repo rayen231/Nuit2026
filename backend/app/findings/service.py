@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import db
 from document_engine.canonical import CanonicalDocument
@@ -26,6 +26,21 @@ class EvidenceIn(BaseModel):
 class FindingIn(BaseModel):
     finding_type: FindingType = "other"
     severity: Literal["low", "medium", "high"] = "medium"
+
+    @field_validator("finding_type", mode="before")
+    @classmethod
+    def _tolerant_type(cls, v: object) -> object:
+        """Weak models invent labels: normalise, and fall back to 'other' instead of failing."""
+        t = str(v or "other").strip().lower().replace(" ", "_").replace("-", "_")
+        return t if t in FindingType.__args__ else "other"
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _tolerant_severity(cls, v: object) -> object:
+        s = str(v or "medium").strip().lower()
+        return {"élevée": "high", "haute": "high", "critical": "high", "moyenne": "medium",
+                "faible": "low", "basse": "low"}.get(s, s if s in ("low", "medium", "high") else "medium")
+
     description: str = Field(min_length=5)
     evidence: list[EvidenceIn] = Field(min_length=1)
     confidence: float | None = Field(default=None, ge=0, le=1)

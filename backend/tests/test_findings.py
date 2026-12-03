@@ -38,3 +38,11 @@ def test_status_change_is_audited(doc_id):
     with db.read() as conn:
         n = conn.execute("SELECT COUNT(*) FROM audit_log WHERE action='finding_status_changed'").fetchone()[0]
     assert n == 1
+
+
+def test_weak_model_labels_are_normalised_not_rejected():
+    f = fs.FindingIn(finding_type="Date Inconsistency", severity="Élevée", description="Incohérence de dates",
+                     evidence=[fs.EvidenceIn(element_id="e0002", quote="48 000 euros")])
+    assert f.finding_type == "other" and f.severity == "high"
+    assert fs.FindingIn(finding_type="Missing-Info", description="Section manquante",
+                        evidence=[fs.EvidenceIn(element_id="e0002", quote="abc")]).finding_type == "missing_info"

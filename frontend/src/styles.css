@@ -57,7 +57,7 @@ button { cursor: pointer; } button:disabled { opacity: .5; cursor: not-allowed; 
 .bubble { max-width: 90%; padding: 10px 13px; border-radius: 14px; white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .msg.user .bubble { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
 .composer { display: flex; gap: 8px; margin-top: 10px; } .composer input { flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
-.run { display: flex; flex-direction: column; gap: 12px; }
+.runview { display: flex; flex-direction: column; gap: 12px; }
 .runhead { display: flex; align-items: center; gap: 10px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
 .cardtitle { font-weight: 600; margin-bottom: 4px; } .plantask { margin-top: 4px; }

@@ -26,6 +26,12 @@ curl localhost:8000/documents/<id>/versions                 # version 0 = initia
 Supported now: PDF (born-digital), DOCX, TXT, MD. CSV/XLSX/JSON/images/scans are detected and
 classified but rejected with HTTP 415 until their stage. Data lives in `./data` (git-ignored).
 
+## Use the app (stage 4)
+
+Open http://localhost:5173, drop `fixtures/rapport_projet.pdf`, click the suggested analysis, watch the
+agents work live, then review proposals in **Relecture** (diff, alternatives, evidence), approve,
+apply (creates a new version), and export from **Historique**. Nothing changes without your approval.
+
 ## Checks
 
 ```bash

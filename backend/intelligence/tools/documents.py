@@ -141,18 +141,24 @@ def build_document_tools(ctx: ToolContext) -> dict[str, BaseTool]:
         e = canon.by_id(element_id)
         if e is None or e.type != "table":
             return f"Error: '{element_id}' is not a table element."
-        total, used = 0.0, []
+        total, used, stated_total = 0.0, [], None
         rows = e.data.get("rows", [])[1 if skip_header else 0:]
         for r in rows:
             if column >= len(r):
                 continue
+            is_total_row = bool(r) and re.match(r"\s*(total|sous-total|somme)\b", r[0], re.IGNORECASE)
             raw = re.sub(r"[^\d,.\-]", "", r[column].replace(" ", "")).replace(",", ".")
             try:
-                used.append((r[0], float(raw)))
-                total += float(raw)
+                value = float(raw)
             except ValueError:
                 continue
-        return _js({"sum": total, "rows_used": used})
+            if is_total_row:
+                stated_total = value  # reported separately, never added to the sum
+                continue
+            used.append((r[0], value))
+            total += value
+        return _js({"sum": total, "rows_used": used, "stated_total_row": stated_total,
+                    "matches_stated_total": None if stated_total is None else abs(total - stated_total) < 0.005})
 
     @tool
     def report_finding(finding_type: str, severity: str, description: str,

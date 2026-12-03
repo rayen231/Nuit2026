@@ -22,7 +22,7 @@ export function RunView({ events, live, done, taskStatus, onCancel }: Props) {
   const timeline = events.filter((e) => ["tool_called", "finding_created", "proposal_created", "status"].includes(e.event));
 
   return (
-    <div className="run">
+    <div className="runview">
       <div className="runhead">
         <b>Exécution</b>
         {running ? <Badge kind="st-running">En cours</Badge> : <Badge kind={`st-${taskStatus}`}>{taskStatus === "completed" ? "Terminé" : taskStatus === "failed" ? "Échec" : taskStatus === "cancelled" ? "Annulé" : taskStatus}</Badge>}

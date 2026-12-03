@@ -103,3 +103,15 @@ def test_coerce_schema_helpers():
     s = schema_of(get_paragraph)
     assert coerce_args(s, {"element_id": "e1", "max_chars": "7"})[0]["max_chars"] == 7
     assert json.dumps(coerce_args(schema_of(tags), {"items": 5})[0]["items"]) == "[5]"
+
+
+async def test_sum_table_column_excludes_total_row_and_compares():
+    from document_engine.canonical import CanonicalDocument, DocumentInfo, ElementBuilder
+    from intelligence.tools.documents import ToolContext, build_document_tools
+    b = ElementBuilder()
+    b.add("table", "", data={"rows": [["Poste", "Montant"], ["Matériel", "12 000"], ["Salaires", "30 000"],
+                                      ["Communication", "10 500"], ["Total", "52 500"]]})
+    canon = CanonicalDocument(info=DocumentInfo(source_format="md", families=["textual"]), elements=b.elements)
+    tools = build_document_tools(ToolContext("d", 0, canon, {}))
+    out = json.loads(tools["sum_table_column"].invoke({"element_id": "e0001", "column": 1}))
+    assert out["sum"] == 52500 and out["stated_total_row"] == 52500 and out["matches_stated_total"] is True
