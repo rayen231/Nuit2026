@@ -1,0 +1,92 @@
+"""Canonical document model: the single representation every extractor produces.
+
+Element IDs are sequential (`e0001`...), unique within a document, stable across versions
+(untouched elements keep their ID) and never reused (inserted elements get max+1).
+Proposals target these IDs.
+"""
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+ElementType = Literal["heading", "paragraph", "list_item", "table", "image"]
+
+
+class SourceRef(BaseModel):
+    page: int | None = None  # 1-based, when the format has pages
+    order: int  # reading order within the document
+    locator: str  # human-readable, e.g. "Page 2, paragraph 3"
+
+
+class Element(BaseModel):
+    id: str
+    type: ElementType
+    content: str = ""  # text; for tables a flattened text rendering
+    level: int | None = None  # heading level 1..6
+    parent_id: str | None = None  # id of the enclosing section heading
+    source: SourceRef
+    data: dict[str, Any] = Field(default_factory=dict)  # e.g. {"rows": [[...]]} for tables
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class DocumentInfo(BaseModel):
+    title: str | None = None
+    language: str | None = None
+    page_count: int | None = None
+    source_format: str
+    families: list[str]
+    flags: list[str] = Field(default_factory=list)  # e.g. "scanned", "has_form_fields"
+
+
+class CanonicalDocument(BaseModel):
+    info: DocumentInfo
+    elements: list[Element]
+
+    def by_id(self, element_id: str) -> Element | None:
+        return next((e for e in self.elements if e.id == element_id), None)
+
+    def outline(self) -> list[Element]:
+        return [e for e in self.elements if e.type == "heading"]
+
+    def next_element_id(self) -> str:
+        nums = [int(e.id[1:]) for e in self.elements if e.id[1:].isdigit()]
+        return f"e{(max(nums) if nums else 0) + 1:04d}"
+
+
+class ElementBuilder:
+    """Assigns IDs, reading order and section parents while an extractor walks a document."""
+
+    def __init__(self) -> None:
+        self.elements: list[Element] = []
+        self._section_stack: list[Element] = []  # open headings, by level
+
+    def add(
+        self,
+        type: ElementType,
+        content: str,
+        *,
+        level: int | None = None,
+        page: int | None = None,
+        locator: str | None = None,
+        data: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> Element:
+        order = len(self.elements)
+        if type == "heading":
+            lvl = level or 1
+            while self._section_stack and (self._section_stack[-1].level or 1) >= lvl:
+                self._section_stack.pop()
+        parent = self._section_stack[-1].id if self._section_stack else None
+        el = Element(
+            id=f"e{order + 1:04d}",
+            type=type,
+            content=content,
+            level=level,
+            parent_id=parent,
+            source=SourceRef(page=page, order=order, locator=locator or f"Element {order + 1}"),
+            data=data or {},
+            metadata=metadata or {},
+        )
+        self.elements.append(el)
+        if type == "heading":
+            self._section_stack.append(el)
+        return el
