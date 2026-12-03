@@ -4,8 +4,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
-from app.api import documents, proposals
+from app.api import documents, proposals, tasks
 from app.config import get_settings
+from app.tasks import service
 
 
 def create_app() -> FastAPI:
@@ -14,11 +15,13 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         db.init_db()
+        service.recover_after_restart()
         yield
 
     app = FastAPI(title="DocAgent", lifespan=lifespan)
     app.include_router(documents.router)
     app.include_router(proposals.router)
+    app.include_router(tasks.router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
