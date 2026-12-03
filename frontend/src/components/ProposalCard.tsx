@@ -10,8 +10,9 @@ const FACT_LABEL: Record<string, string> = { passed: "faits préservés", flagge
 
 function Preview({ p, alt }: { p: Proposal; alt: Alternative }) {
   const c = alt.content as Record<string, unknown>;
-  if (p.operation === "replace_paragraph" || p.operation === "set_metadata") {
+  if (p.operation === "replace_paragraph" || p.operation === "set_metadata" || p.operation === "set_form_field") {
     const before = String(p.original ?? ""); const after = String(c.text ?? "");
+    if (p.operation === "set_form_field" && !before) return <div className="insertprev"><div className="coltitle">Champ vide, valeur proposée (source : autres champs)</div><p className="added">{after}</p></div>;
     return (
       <div className="sidebyside">
         <div><div className="coltitle">Original</div><DiffText before={before} after={after} side="before" /></div>

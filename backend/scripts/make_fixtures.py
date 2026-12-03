@@ -6,6 +6,7 @@ budget total (48 000) that disagrees with the table sum (52 500), and no 'Risque
 section. Do not "fix" these: they are test data.
 """
 import io
+import json
 from pathlib import Path
 
 import pymupdf
@@ -136,6 +137,52 @@ def make_dirty_csv() -> str:
     return "\n".join([header, *rows]) + "\n"
 
 
+def make_form_json() -> str:
+    """Registration form (JSON) with PLANTED problems: missing required (email, adresse), invalid
+    e-mail format, impossible date (31/02), age vs birth date mismatch, conditional field missing
+    (enfants=oui but no nombre), invalid phone, option outside the allowed choices."""
+    form = {
+        "title": "Demande d'inscription - Atelier jardinage",
+        "fields": [
+            {"name": "nom", "label": "Nom", "type": "text", "required": True, "value": "Dupont"},
+            {"name": "prenom", "label": "Prénom", "type": "text", "required": True, "value": "Marie"},
+            {"name": "email", "label": "Adresse e-mail", "type": "email", "required": True, "value": ""},
+            {"name": "telephone", "label": "Téléphone", "type": "phone", "value": "06 12 34"},
+            {"name": "date_naissance", "label": "Date de naissance", "type": "date", "required": True, "value": "31/02/1980"},
+            {"name": "age", "label": "Âge", "type": "integer", "min": 0, "max": 120, "value": "17"},
+            {"name": "adresse", "label": "Adresse postale", "type": "text", "required": True, "value": ""},
+            {"name": "atelier", "label": "Atelier choisi", "type": "choice", "required": True,
+             "options": ["Jardinage", "Compostage", "Cuisine"], "value": "Poterie"},
+            {"name": "enfants", "label": "Venez-vous avec des enfants ?", "type": "choice", "options": ["oui", "non"], "value": "oui"},
+            {"name": "nombre_enfants", "label": "Nombre d'enfants", "type": "integer", "min": 1,
+             "required_if": {"field": "enfants", "equals": "oui"}, "value": ""},
+            {"name": "date_debut", "label": "Date de début souhaitée", "type": "date", "value": "2026-09-10"},
+            {"name": "date_fin", "label": "Date de fin", "type": "date", "value": "2026-06-01"},
+        ],
+    }
+    return json.dumps(form, ensure_ascii=False, indent=2) + "\n"
+
+
+def make_form_pdf() -> bytes:
+    """AcroForm PDF with fillable fields (some filled badly)."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 70), "Formulaire d'adhésion - Les Jardins Partagés", fontsize=16, fontname="hebo")
+    page.insert_text((72, 95), "Merci de compléter tous les champs obligatoires.", fontsize=10)
+    fields = [("nom", "Nom", "Martin"), ("prenom", "Prénom", ""), ("email", "E-mail", "jean.martin@@example.fr"),
+              ("telephone", "Téléphone", "0612345678"), ("date_naissance", "Date de naissance", "12/04/1985")]
+    for i, (name, label, value) in enumerate(fields):
+        y = 130 + i * 40
+        page.insert_text((72, y + 14), label, fontsize=11)
+        w = pymupdf.Widget()
+        w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        w.field_name, w.field_label, w.field_value = name, label, value
+        w.rect = pymupdf.Rect(220, y, 500, y + 22)
+        w.field_flags = 2 if name in ("nom", "prenom", "email") else 0  # 2 = required
+        page.add_widget(w)
+    return doc.tobytes()
+
+
 def make_budget_xlsx() -> bytes:
     """Budget workbook for the cross-document stage: totals DISAGREE with the report (planted)."""
     from openpyxl import Workbook
@@ -164,4 +211,6 @@ if __name__ == "__main__":
     (OUT / "rapport_projet.pdf").write_bytes(make_pdf())
     (OUT / "beneficiaires_sales.csv").write_text(make_dirty_csv(), encoding="utf-8")
     (OUT / "budget_projet.xlsx").write_bytes(make_budget_xlsx())
+    (OUT / "demande_inscription.json").write_text(make_form_json(), encoding="utf-8")
+    (OUT / "formulaire_adhesion.pdf").write_bytes(make_form_pdf())
     print("fixtures written to", OUT)

@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app import db
-from document_engine.canonical import CanonicalDocument
+from document_engine.canonical import CanonicalDocument, element_text
 
 FindingType = Literal[
     "contradiction", "missing_info", "clarity", "language", "structure", "data_quality",
@@ -60,12 +60,6 @@ class FindingIn(BaseModel):
 
 class FindingError(ValueError):
     pass
-
-
-def element_text(el) -> str:
-    """Full searchable text of an element (tables: every cell, not just the preview)."""
-    rows = el.data.get("rows") if el.type == "table" else None
-    return "\n".join(" | ".join(r) for r in rows) if rows else el.content
 
 
 def _fold(s: str) -> str:

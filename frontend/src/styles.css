@@ -98,3 +98,6 @@ button { cursor: pointer; } button:disabled { opacity: .5; cursor: not-allowed; 
 .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-bottom: 6px; }
 .qcell { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel); display: flex; flex-direction: column; font-size: 12px; }
 .qcell b { font-size: 13px; } .qcell.issues_found { border-color: var(--bad); background: var(--bad-bg); } .qcell.no_issues_found { border-color: var(--ok); background: var(--ok-bg); } .qcell.not_assessed { color: var(--muted); border-style: dashed; }
+
+.formfield { display: grid; grid-template-columns: 220px 1fr auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); } .formfield.empty .fieldvalue { color: var(--bad); }
+.formfield label { font-weight: 600; } .req { color: var(--bad); } .formfield .elmeta { grid-column: 1 / -1; float: none; order: -1; } .fieldvalue { word-break: break-word; }

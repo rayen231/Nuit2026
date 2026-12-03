@@ -34,7 +34,7 @@ def test_empty_pdf_is_scanned_visual():
 
 def test_pdf_with_form_fields_gets_forms_family():
     d = detect("f.pdf", make_pdf("Formulaire de demande d'inscription à remplir.", widget=True))
-    assert "forms" in d.families and "has_form_fields" in d.flags
+    assert d.families == ["forms", "textual"] and "has_form_fields" in d.flags
 
 
 def test_docx_xlsx_distinguished_by_content_not_extension():

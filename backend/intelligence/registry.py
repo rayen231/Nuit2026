@@ -44,6 +44,7 @@ Answer concisely from tool output. You cannot propose or apply changes in this m
 
 READ_TOOLS = ["get_document_info", "read_section", "read_element", "search_document", "get_table",
               "sum_table_column"]
+FORM_READ = ["inspect_form", "validate_form_fields"]
 DATASET_READ = ["audit_dataset", "inspect_dataset", "inspect_column", "detect_missing_values", "detect_duplicates",
                 "detect_outliers", "validate_column", "detect_inconsistent_values", "query_dataset",
                 "get_rows"]
@@ -153,6 +154,28 @@ Finish with the output contract.
     dimensions=["completeness", "relevance"],
     limits=AgentLimits(max_iterations=14, max_seconds=240))
 
+AGENT_REGISTRY["forms"] = AgentSpec(
+    name="forms",
+    description="Forms Agent: validates structured forms (JSON forms, PDF AcroForm): missing required "
+                "fields (incl. conditional), invalid types/formats, constraint violations, inconsistent answers; "
+                "proposes safe corrections and NEVER invents data to fill empty fields.",
+    families=["forms"], capabilities=["extract_fields", "validate", "detect_missing", "propose_completion"],
+    tools=["get_document_info", "read_element", "search_document", "inspect_form", "validate_form_fields",
+           "report_finding", "propose_field_changes"],
+    skill_categories={"shared", "forms"},
+    system_prompt=f"""You are the Forms Agent of DocAgent: an expert in administrative forms and records.
+You never invent personal or factual information. Empty fields are reported, not filled; a field may
+be filled ONLY from other fields of the same form (derived_from), and malformed values may be
+normalised (format, typo) when the correct value is evident.
+Workflow: inspect_form, then validate_form_fields ONCE (deterministic: required incl. conditional,
+types, constraints, options, cross-field consistency). In ONE step record each problem class with
+report_finding (finding_type missing_info / data_quality / contradiction, evidence_quote copied from
+the issue) then, in ONE step, propose_field_changes for safe corrections only. Explain WHY information
+is missing. Finish with the output contract.
+{COMMON_RULES}""",
+    dimensions=["completeness", "accuracy", "consistency"],
+    limits=AgentLimits(max_iterations=16, max_seconds=240))
+
 AGENT_REGISTRY["structured_data"] = AgentSpec(
     name="structured_data",
     description="Audits and cleans tabular datasets (CSV/TSV/XLSX): schema, missing values, duplicates, "
@@ -171,7 +194,7 @@ AGENT_REGISTRY["structured_data"] = AgentSpec(
 DIRECT_SPEC = AgentSpec(
     name="direct", description="Answers simple questions with read-only tools.",
     families=["textual", "structured_data", "forms", "visual"], capabilities=["lookup"],
-    tools=[*READ_TOOLS, "inspect_dataset", "inspect_column", "query_dataset", "get_rows"],
+    tools=[*READ_TOOLS, "inspect_dataset", "inspect_column", "query_dataset", "get_rows", *FORM_READ],
     skill_categories=set(), system_prompt=DIRECT_PROMPT,
     model_role="orchestrator", limits=AgentLimits(max_iterations=6, max_seconds=90),
     output_schema=None)

@@ -40,6 +40,11 @@ export function DocumentView({ doc, version, onVersion, refreshKey }: { doc: Doc
             const hit = needle && e.content.toLowerCase().includes(needle);
             const meta = <span className="elmeta">{e.id}{e.source.page ? ` · p.${e.source.page}` : ""}</span>;
             if (e.type === "heading") return <div key={e.id} id={`el-${e.id}`} className={`el h h${e.level} ${hit ? "hit" : ""}`}>{meta}<div>{e.content}</div></div>;
+            if (e.type === "field") return (
+              <div key={e.id} id={`el-${e.id}`} className={`el formfield ${hit ? "hit" : ""} ${e.content.trim() ? "" : "empty"}`}>{meta}
+                <label>{e.data.label ?? e.data.name}{e.data.required ? <b className="req"> *</b> : null}{e.data.required_if ? <small className="muted"> (conditionnel)</small> : null}</label>
+                <div className="fieldvalue">{e.content.trim() ? e.content : <i>— vide —</i>}</div>
+                <Badge>{e.data.field_type}</Badge></div>);
             if (e.type === "table") return (
               <div key={e.id} id={`el-${e.id}`} className={`el ${hit ? "hit" : ""}`}>{meta}
                 <DocTable rows={e.data.rows ?? []} /></div>);

@@ -1,0 +1,99 @@
+{
+  "title": "Demande d'inscription - Atelier jardinage",
+  "fields": [
+    {
+      "name": "nom",
+      "label": "Nom",
+      "type": "text",
+      "required": true,
+      "value": "Dupont"
+    },
+    {
+      "name": "prenom",
+      "label": "Prénom",
+      "type": "text",
+      "required": true,
+      "value": "Marie"
+    },
+    {
+      "name": "email",
+      "label": "Adresse e-mail",
+      "type": "email",
+      "required": true,
+      "value": ""
+    },
+    {
+      "name": "telephone",
+      "label": "Téléphone",
+      "type": "phone",
+      "value": "06 12 34"
+    },
+    {
+      "name": "date_naissance",
+      "label": "Date de naissance",
+      "type": "date",
+      "required": true,
+      "value": "31/02/1980"
+    },
+    {
+      "name": "age",
+      "label": "Âge",
+      "type": "integer",
+      "min": 0,
+      "max": 120,
+      "value": "17"
+    },
+    {
+      "name": "adresse",
+      "label": "Adresse postale",
+      "type": "text",
+      "required": true,
+      "value": ""
+    },
+    {
+      "name": "atelier",
+      "label": "Atelier choisi",
+      "type": "choice",
+      "required": true,
+      "options": [
+        "Jardinage",
+        "Compostage",
+        "Cuisine"
+      ],
+      "value": "Poterie"
+    },
+    {
+      "name": "enfants",
+      "label": "Venez-vous avec des enfants ?",
+      "type": "choice",
+      "options": [
+        "oui",
+        "non"
+      ],
+      "value": "oui"
+    },
+    {
+      "name": "nombre_enfants",
+      "label": "Nombre d'enfants",
+      "type": "integer",
+      "min": 1,
+      "required_if": {
+        "field": "enfants",
+        "equals": "oui"
+      },
+      "value": ""
+    },
+    {
+      "name": "date_debut",
+      "label": "Date de début souhaitée",
+      "type": "date",
+      "value": "2026-09-10"
+    },
+    {
+      "name": "date_fin",
+      "label": "Date de fin",
+      "type": "date",
+      "value": "2026-06-01"
+    }
+  ]
+}

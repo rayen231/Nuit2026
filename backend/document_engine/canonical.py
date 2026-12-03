@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-ElementType = Literal["heading", "paragraph", "list_item", "table", "image"]
+ElementType = Literal["heading", "paragraph", "list_item", "table", "image", "field"]
 
 
 class SourceRef(BaseModel):
@@ -131,3 +131,13 @@ def table_preview(rows: list[list[str]], max_rows: int = 12) -> str:
     if len(rows) > max_rows:
         text += f"\n... ({len(rows)} rows in total, {len(rows) - max_rows} not shown)"
     return text
+
+
+def element_text(el: Element) -> str:
+    """Full searchable text of an element (tables: every cell; form fields: label + name + value)."""
+    if el.type == "table" and el.data.get("rows"):
+        return "\n".join(" | ".join(r) for r in el.data["rows"])
+    if el.type == "field":
+        d = el.data
+        return f"{d.get('label') or d.get('name')} ({d.get('name')}): {el.content}"
+    return el.content

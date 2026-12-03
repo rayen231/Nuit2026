@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import pymupdf
 
 from document_engine.canonical import ElementBuilder
+from document_engine.extractors.forms import acroform_fields
 
 BULLET = re.compile(r"^\s*(?:[-*+•–]|\d+[.)])\s+(.*\S)", re.DOTALL)
 PAGE_NO = re.compile(r"^(?:page\s*)?\d+(?:\s*/\s*\d+)?$", re.IGNORECASE)
@@ -25,8 +26,9 @@ class _Block:
     bold: bool
     lines: int
     bbox: tuple[float, float, float, float]
-    kind: str = "text"  # text | table
+    kind: str = "text"  # text | table | field
     rows: list[list[str]] | None = None
+    field: dict | None = None
 
 
 def _block_style(block: dict) -> tuple[str, float, bool, int]:
@@ -50,6 +52,10 @@ def _block_style(block: dict) -> tuple[str, float, bool, int]:
 
 def _collect(doc: pymupdf.Document) -> list[_Block]:
     blocks: list[_Block] = []
+    for pno, f in acroform_fields(doc):
+        w = next((w for w in doc[pno - 1].widgets() if w.field_name == f['name']), None)
+        y = (w.rect.y0 + 10) if w else 0.0  # sort just after the label that precedes the widget
+        blocks.append(_Block(pno, y, '', 0, False, 0, (0, y, 0, y), 'field', None, f))
     for pno in range(doc.page_count):
         page = doc[pno]
         height = page.rect.height
@@ -59,6 +65,7 @@ def _collect(doc: pymupdf.Document) -> list[_Block]:
         except Exception:  # noqa: BLE001 - table finder can fail on odd pages; text still works
             tables = []
         table_boxes = [pymupdf.Rect(t.bbox) for t in tables]
+        widget_boxes = [pymupdf.Rect(w.rect) for w in page.widgets() or []]
         for t, box in zip(tables, table_boxes, strict=True):
             rows = [[(c or "").strip() for c in row] for row in t.extract()]
             if rows and any(any(c for c in r) for r in rows):
@@ -73,8 +80,8 @@ def _collect(doc: pymupdf.Document) -> list[_Block]:
                 continue
             x0, y0, x1, y1 = blk["bbox"]
             center = pymupdf.Point((x0 + x1) / 2, (y0 + y1) / 2)
-            if any(center in box for box in table_boxes):
-                continue
+            if any(center in box for box in table_boxes + widget_boxes):
+                continue  # table cells / form-field appearance text are extracted separately
             near_edge = y0 < height * 0.06 or y1 > height * 0.94
             if near_edge and PAGE_NO.match(text):
                 continue  # page numbers
@@ -125,6 +132,11 @@ def extract_pdf(raw: bytes) -> tuple[list, str | None, int]:
                 "table", flat, page=blk.page, data={"rows": blk.rows},
                 locator=f"Page {blk.page}, table {per_page_par['t']}",
             )
+            continue
+        if blk.kind == "field":
+            f = blk.field or {}
+            b.add("field", f.get("value", ""), page=blk.page, data=dict(f),
+                  locator=f"Page {blk.page}, field '{f.get('name')}'")
             continue
         level = heading_level(blk)
         if level:

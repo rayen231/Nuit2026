@@ -24,6 +24,7 @@ from app.proposals.models import (
 )
 from app.proposals.validators import fact_preservation
 from document_engine.canonical import CanonicalDocument
+from document_engine.forms import validate_value
 
 DEFAULT_USER = docs.DEFAULT_USER
 
@@ -56,6 +57,12 @@ def create_proposal(pc: ProposalCreate, actor: str | None = None) -> dict:
             status, issues = "not_applicable", []
             if op == Operation.replace_paragraph:
                 status, issues = fact_preservation(str(original), content.text)  # type: ignore[attr-defined]
+            elif op == Operation.set_form_field:
+                el = canon.by_id(target.element_id)  # type: ignore[attr-defined]
+                if not str(original).strip() and pc.source == "agent" and not pc.evidence:
+                    raise ProposalError(422, "no_invention", "Refusé : remplir un champ vide exige une source "
+                                        "(evidence). Ne jamais inventer d'information personnelle ou factuelle.")
+                issues = [i.message for i in validate_value(el.data, content.text)]  # type: ignore[attr-defined]
             alts.append({
                 "id": f"ALT-{i:03d}", "content": content.model_dump(), "original": original,
                 "explanation": a.explanation,

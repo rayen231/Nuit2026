@@ -36,6 +36,7 @@ from intelligence.schemas import Plan, PlanTask, ReviewReport
 from intelligence.skills import SkillCatalog, skill_tools
 from intelligence.tools.datasets import build_dataset_tools
 from intelligence.tools.documents import ToolContext, build_document_tools
+from intelligence.tools.forms import build_form_tools
 
 MAX_PLAN_TASKS = 4
 MAX_CONCURRENT_AGENTS = 3
@@ -168,7 +169,7 @@ class Orchestrator:
             task_id=agent_task_id or d.root_task_id, agent=spec.name, emit=d.emit,
             create_proposal=d.create_proposal,
             create_finding=lambda p: d.create_finding(bundle.doc_id, p, agent_task_id or d.root_task_id, spec.name))
-        all_tools = {**build_document_tools(ctx), **build_dataset_tools(ctx)}
+        all_tools = {**build_document_tools(ctx), **build_dataset_tools(ctx), **build_form_tools(ctx)}
         names = [n for n in spec.tools if n in all_tools]
         tools = [all_tools[n] for n in names]
         if spec.skill_categories:

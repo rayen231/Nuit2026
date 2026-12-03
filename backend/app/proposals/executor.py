@@ -59,6 +59,11 @@ def current_original(doc: CanonicalDocument, op: Operation, target: BaseModel, c
                 raise PatchError("bad_target", f"Cell ({ch.row},{ch.col}) is out of range")
             out.append({"row": ch.row, "col": ch.col, "value": rows[ch.row][ch.col]})
         return out
+    if op == Operation.set_form_field:
+        el = doc.elements[_index(doc, target.element_id)]
+        if el.type != "field":
+            raise PatchError("bad_target", f"Element {el.id} is not a form field")
+        return el.content
     if op == Operation.delete_rows:
         assert isinstance(target, ElementTarget) and isinstance(content, RowsContent)
         el = doc.elements[_index(doc, target.element_id)]
@@ -135,6 +140,12 @@ def apply_operation(
         for ch in content.changes:
             rows[ch.row][ch.col] = ch.value
         el.content = table_preview(rows)
+
+    elif op == Operation.set_form_field:
+        assert isinstance(content, TextContent)
+        el = new.elements[_index(new, target.element_id)]
+        el.content = content.text
+        el.data["value"] = content.text
 
     elif op == Operation.delete_rows:
         assert isinstance(content, RowsContent)

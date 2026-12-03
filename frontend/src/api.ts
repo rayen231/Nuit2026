@@ -6,8 +6,9 @@ export interface Doc {
   page_count: number | null; current_version: number; status: string; created_at: string; updated_at: string;
 }
 export interface Element {
-  id: string; type: "heading" | "paragraph" | "list_item" | "table" | "image"; content: string;
-  level: number | null; parent_id: string | null; data: { rows?: string[][] };
+  id: string; type: "heading" | "paragraph" | "list_item" | "table" | "image" | "field"; content: string;
+  level: number | null; parent_id: string | null;
+  data: { rows?: string[][]; name?: string; label?: string; field_type?: string; required?: boolean; required_if?: { field: string; equals?: string } | null };
   source: { page: number | null; order: number; locator: string };
 }
 export interface Structure {

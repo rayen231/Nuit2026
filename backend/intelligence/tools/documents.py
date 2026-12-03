@@ -13,7 +13,7 @@ from typing import Any
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 
-from document_engine.canonical import CanonicalDocument, section_span
+from document_engine.canonical import CanonicalDocument, element_text, section_span
 
 CIRCUIT_LIMIT = 3
 
@@ -122,11 +122,12 @@ def build_document_tools(ctx: ToolContext) -> dict[str, BaseTool]:
         q = _fold(query)
         hits = []
         for e in canon.elements:
-            f = _fold(e.content)
+            f = _fold(element_text(e))
             if q and q in f:
                 pos = f.index(q)
+                full = element_text(e)
                 hits.append({"id": e.id, "type": e.type, "page": e.source.page,
-                             "snippet": e.content[max(0, pos - 60):pos + len(query) + 60]})
+                             "snippet": full[max(0, pos - 60):pos + len(query) + 60]})
             if len(hits) >= max_results:
                 break
         return _js({"query": query, "matches": hits})

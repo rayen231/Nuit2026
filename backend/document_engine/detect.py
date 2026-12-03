@@ -67,7 +67,7 @@ def _inspect_pdf(raw: bytes) -> tuple[list[str], list[str]]:
         families = ["visual"]
         flags.append("scanned")
     if has_widgets:
-        families.append("forms")
+        families.insert(0, "forms")  # a fillable PDF is a form first, a text document second
         flags.append("has_form_fields")
     return families, flags
 

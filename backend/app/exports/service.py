@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.documents import service as docs
 from document_engine.canonical import CanonicalDocument
 
-FORMATS = {"md": "text/markdown", "txt": "text/plain",
+FORMATS = {"md": "text/markdown", "txt": "text/plain", "json": "application/json", "pdf": "application/pdf",
            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 
 
@@ -69,11 +69,39 @@ def render_docx(canon: CanonicalDocument) -> bytes:
     return buf.getvalue()
 
 
-RENDER = {"md": render_md, "txt": render_txt, "docx": render_docx}
+def render_json(canon: CanonicalDocument) -> bytes:
+    """Form values as JSON (same shape the JSON form extractor reads)."""
+    import json as _json
+    fields = [{"name": e.data.get("name"), "label": e.data.get("label"), "type": e.data.get("field_type"),
+               "required": e.data.get("required", False), "value": e.content}
+              for e in canon.elements if e.type == "field"]
+    if not fields:
+        raise ExportError("This document has no form fields to export as JSON")
+    return _json.dumps({"title": canon.info.title, "fields": fields}, ensure_ascii=False, indent=2).encode()
+
+
+def render_pdf_form(canon: CanonicalDocument, original: bytes) -> bytes:
+    """Write the current field values into a copy of the ORIGINAL fillable PDF."""
+    import pymupdf
+    values = {e.data["name"]: e.content for e in canon.elements if e.type == "field"}
+    if not values:
+        raise ExportError("This document has no form fields to export as a filled PDF")
+    doc = pymupdf.open(stream=original, filetype="pdf")
+    for page in doc:
+        for w in page.widgets() or []:
+            if w.field_name in values:
+                w.field_value = values[w.field_name]
+                w.update()
+    out = doc.tobytes()
+    doc.close()
+    return out
+
+
+RENDER = {"md": render_md, "txt": render_txt, "docx": render_docx, "json": render_json}
 
 
 def create_export(doc_id: str, fmt: str, version: int | None = None, user: str = docs.DEFAULT_USER) -> dict:
-    if fmt not in RENDER:
+    if fmt not in RENDER and fmt != "pdf":
         raise ExportError(f"Unsupported export format '{fmt}'. Available: {', '.join(RENDER)}")
     doc = docs.get_document(doc_id)
     number, canon = docs.load_version(doc_id, version)
@@ -83,7 +111,13 @@ def create_export(doc_id: str, fmt: str, version: int | None = None, user: str =
     key = f"exports/{eid}.{fmt}"
     path = get_settings().data_dir / key
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(RENDER[fmt](canon))
+    if fmt == "pdf":
+        if doc["source_format"] != "pdf" or "forms" not in doc["families"]:
+            raise ExportError("PDF export is available for fillable PDF forms only")
+        content = render_pdf_form(canon, (get_settings().data_dir / doc["original_key"]).read_bytes())
+    else:
+        content = RENDER[fmt](canon)
+    path.write_bytes(content)
     with db.write() as conn:
         conn.execute("INSERT INTO exports (id, document_id, source_version, format, storage_key,"
                      " filename, status, created_by, created_at) VALUES (?,?,?,?,?,?,'ready',?,?)",
