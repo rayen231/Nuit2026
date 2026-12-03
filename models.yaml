@@ -1,0 +1,19 @@
+# Logical roles -> provider/model. Change models HERE only (never in code).
+# Providers: google_genai (Gemini, primary) | groq (fallback + independent reviewer).
+# Model ids below are starting defaults; adjust to whatever your free tier offers.
+roles:
+  orchestrator:
+    primary:  {provider: google_genai, model: gemini-2.5-flash}
+    fallback: {provider: groq, model: llama-3.3-70b-versatile}
+  textual_analysis:
+    primary:  {provider: google_genai, model: gemini-2.5-flash}
+    fallback: {provider: groq, model: llama-3.3-70b-versatile}
+  structured_data_analysis:
+    primary:  {provider: google_genai, model: gemini-2.5-flash}
+    fallback: {provider: groq, model: llama-3.3-70b-versatile}
+  # Independent reviewer: runs on the OTHER provider than the authoring agents.
+  verification:
+    primary:  {provider: groq, model: llama-3.3-70b-versatile}
+    fallback: {provider: google_genai, model: gemini-2.5-flash}
+  vision:
+    primary:  {provider: google_genai, model: gemini-2.5-flash}
