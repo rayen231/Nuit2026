@@ -23,8 +23,7 @@ curl localhost:8000/documents/<id>/structure                # outline + elements
 curl localhost:8000/documents/<id>/versions                 # version 0 = initial extraction
 ```
 
-Supported now: PDF (born-digital), DOCX, TXT, MD. CSV/XLSX/JSON/images/scans are detected and
-classified but rejected with HTTP 415 until their stage. Data lives in `./data` (git-ignored).
+Supported: PDF (born-digital, scanned, fillable forms), DOCX, TXT, MD, CSV/TSV/XLSX, JSON forms and images (OCR + description via Gemini vision, per-region confidence, embedded images in PDF/DOCX described). Images are read-only. Data lives in `./data` (git-ignored).
 
 ## Use the app (stage 4)
 

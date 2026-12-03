@@ -46,7 +46,12 @@ def current_original(doc: CanonicalDocument, op: Operation, target: BaseModel, c
     """What the document holds right now at the target (server-side source of truth)."""
     if op in (Operation.replace_paragraph, Operation.delete_section):
         assert isinstance(target, ElementTarget)
-        return doc.elements[_index(doc, target.element_id)].content
+        el = doc.elements[_index(doc, target.element_id)]
+        allowed = ("heading", "paragraph", "list_item") if op == Operation.replace_paragraph else (
+            "heading", "paragraph", "list_item", "table")
+        if el.type not in allowed:  # images (and form fields) are read-only here
+            raise PatchError("bad_target", f"Element {el.id} is a {el.type}: {op.value} is not allowed on it")
+        return el.content
     if op == Operation.change_cells:
         assert isinstance(target, ElementTarget) and isinstance(content, CellsContent)
         el = doc.elements[_index(doc, target.element_id)]

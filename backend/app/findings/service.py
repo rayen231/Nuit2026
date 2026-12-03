@@ -14,7 +14,7 @@ from document_engine.canonical import CanonicalDocument, element_text
 
 FindingType = Literal[
     "contradiction", "missing_info", "clarity", "language", "structure", "data_quality",
-    "completeness", "unsupported_claim", "prompt_injection", "other",
+    "completeness", "unsupported_claim", "prompt_injection", "low_confidence", "other",
 ]
 
 

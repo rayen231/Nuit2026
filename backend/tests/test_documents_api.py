@@ -52,6 +52,6 @@ def test_docx_upload(client):
 
 def test_rejections(client):
     assert upload(client, "e.txt", b"").status_code == 422
-    assert upload(client, "img.png", b"\x89PNG\r\n\x1a\n" + b"0" * 40).status_code == 415  # visual: later stage
+    assert upload(client, "a.zip", b"PK\x03\x04" + b"0" * 40).status_code == 422  # unsupported archive
     assert upload(client, "b.bin", b"\x00\x01" * 200).status_code == 422
     assert upload(client, "../../evil.md", MD.encode()).json()["name"] == "evil.md"

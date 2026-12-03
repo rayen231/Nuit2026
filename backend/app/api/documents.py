@@ -18,7 +18,7 @@ async def upload(file: Annotated[UploadFile, File()]) -> dict:
     limit = get_settings().max_upload_bytes
     raw = await file.read(limit + 1)
     try:
-        return service.create_document(file.filename or "document", raw)
+        return await service.create_document(file.filename or "document", raw)
     except NotYetSupported as exc:
         raise HTTPException(415, str(exc)) from exc
     except UnsupportedFile as exc:
@@ -115,3 +115,41 @@ def download(eid: str) -> FileResponse:
         raise HTTPException(404, "Export not found") from exc
     return FileResponse(get_settings().data_dir / e["storage_key"], filename=e["filename"],
                         media_type=exports.FORMATS[e["format"]])
+
+
+@router.get("/{doc_id}/assets/{element_id}")
+def asset(doc_id: str, element_id: str) -> FileResponse:
+    """Serve an extracted image asset (read-only) of the document's CURRENT version."""
+    try:
+        _, canon = service.load_version(doc_id)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Document not found") from exc
+    el = canon.by_id(element_id)
+    key = el.data.get("asset") if el is not None and el.type == "image" else None
+    path = get_settings().data_dir / key if key else None
+    if path is None or not path.is_file():
+        raise HTTPException(404, "Asset not found")
+    return FileResponse(path, media_type=el.data.get("mime") or "application/octet-stream")
+
+
+@router.post("/{doc_id}/attachments", status_code=201)
+async def add_attachment(doc_id: str, file: Annotated[UploadFile, File()]) -> dict:
+    raw = await file.read(get_settings().max_upload_bytes + 1)
+    try:
+        return service.create_attachment(doc_id, file.filename or "image", raw)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Document not found") from exc
+    except (ValueError, UnsupportedFile) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+attachment_router = APIRouter(tags=["attachments"])
+
+
+@attachment_router.get("/attachments/{aid}")
+def get_attachment(aid: str) -> FileResponse:
+    try:
+        a = service.get_attachment(aid)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Attachment not found") from exc
+    return FileResponse(get_settings().data_dir / a["storage_key"], media_type=a["mime"])

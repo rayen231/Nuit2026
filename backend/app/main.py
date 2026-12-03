@@ -21,6 +21,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="DocAgent", lifespan=lifespan)
     app.include_router(documents.router)
     app.include_router(documents.export_router)
+    app.include_router(documents.attachment_router)
     app.include_router(proposals.router)
     app.include_router(tasks.router)
     app.add_middleware(

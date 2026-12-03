@@ -12,6 +12,7 @@ import pymupdf
 
 from document_engine.canonical import ElementBuilder
 from document_engine.extractors.forms import acroform_fields
+from document_engine.extractors.images import embedded_pdf_images, image_placeholder
 
 BULLET = re.compile(r"^\s*(?:[-*+•–]|\d+[.)])\s+(.*\S)", re.DOTALL)
 PAGE_NO = re.compile(r"^(?:page\s*)?\d+(?:\s*/\s*\d+)?$", re.IGNORECASE)
@@ -26,9 +27,10 @@ class _Block:
     bold: bool
     lines: int
     bbox: tuple[float, float, float, float]
-    kind: str = "text"  # text | table | field
+    kind: str = "text"  # text | table | field | image
     rows: list[list[str]] | None = None
     field: dict | None = None
+    image: tuple[bytes, str] | None = None
 
 
 def _block_style(block: dict) -> tuple[str, float, bool, int]:
@@ -50,8 +52,11 @@ def _block_style(block: dict) -> tuple[str, float, bool, int]:
     return text, size, bool(total) and bold_chars / total > 0.6, len(parts)
 
 
-def _collect(doc: pymupdf.Document) -> list[_Block]:
+def _collect(doc: pymupdf.Document, with_images: bool = False) -> list[_Block]:
     blocks: list[_Block] = []
+    if with_images:
+        for pno, y, data, mime in embedded_pdf_images(doc):
+            blocks.append(_Block(pno, y, '', 0, False, 0, (0, y, 0, y), 'image', None, None, (data, mime)))
     for pno, f in acroform_fields(doc):
         w = next((w for w in doc[pno - 1].widgets() if w.field_name == f['name']), None)
         y = (w.rect.y0 + 10) if w else 0.0  # sort just after the label that precedes the widget
@@ -90,12 +95,12 @@ def _collect(doc: pymupdf.Document) -> list[_Block]:
     return blocks
 
 
-def extract_pdf(raw: bytes) -> tuple[list, str | None, int]:
+def extract_pdf(raw: bytes, assets: dict | None = None, mimes: dict | None = None) -> tuple[list, str | None, int]:
     doc = pymupdf.open(stream=raw, filetype="pdf")
     with doc:
         page_count = doc.page_count
         meta_title = (doc.metadata or {}).get("title") or None
-        blocks = _collect(doc)
+        blocks = _collect(doc, with_images=assets is not None)
 
     sizes: Counter = Counter()
     for blk in blocks:
@@ -132,6 +137,10 @@ def extract_pdf(raw: bytes) -> tuple[list, str | None, int]:
                 "table", flat, page=blk.page, data={"rows": blk.rows},
                 locator=f"Page {blk.page}, table {per_page_par['t']}",
             )
+            continue
+        if blk.kind == "image" and blk.image is not None and assets is not None and mimes is not None:
+            image_placeholder(b, blk.image[0], blk.image[1], blk.page, "embedded_image",
+                              f"Page {blk.page}, embedded image", assets, mimes)
             continue
         if blk.kind == "field":
             f = blk.field or {}

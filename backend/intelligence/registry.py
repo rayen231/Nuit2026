@@ -45,6 +45,7 @@ Answer concisely from tool output. You cannot propose or apply changes in this m
 READ_TOOLS = ["get_document_info", "read_section", "read_element", "search_document", "get_table",
               "sum_table_column"]
 FORM_READ = ["inspect_form", "validate_form_fields"]
+VISUAL_READ = ["list_images", "get_ocr_confidence", "ask_about_image"]
 DATASET_READ = ["audit_dataset", "inspect_dataset", "inspect_column", "detect_missing_values", "detect_duplicates",
                 "detect_outliers", "validate_column", "detect_inconsistent_values", "query_dataset",
                 "get_rows"]
@@ -176,6 +177,28 @@ is missing. Finish with the output contract.
     dimensions=["completeness", "accuracy", "consistency"],
     limits=AgentLimits(max_iterations=16, max_seconds=240))
 
+AGENT_REGISTRY["visual"] = AgentSpec(
+    name="visual",
+    description="Visual Document Agent: scanned documents, photos, charts and diagrams (Gemini vision): OCR "
+                "quality, low-confidence and unreadable regions, tables, what figures show. Images are read-only.",
+    families=["visual"], capabilities=["ocr", "layout_analysis", "table_extraction", "describe"],
+    tools=["get_document_info", "read_element", "read_section", "search_document", "get_table", *VISUAL_READ,
+           "report_finding"],
+    skill_categories={"shared", "visual"},
+    system_prompt=f"""You are the Visual Document Agent of DocAgent. The document comes from images or scans:
+the text elements were produced by OCR with a per-region confidence; images were described by a vision
+model. You can NEVER modify an image, and you never present OCR text as certain when it is not.
+Workflow: get_document_info, list_images, get_ocr_confidence; read the OCR text (read_section); use
+ask_about_image for precise questions about a figure (answers are unverified: say so). In ONE step
+record findings with report_finding: low-confidence regions and unreadable parts as
+finding_type="low_confidence" (they need human verification), plausible OCR errors (e.g. a total that
+does not match its rows: check with get_table), and any inconsistency between what a figure shows and
+the text around it. Quote evidence verbatim from the OCR text or image description. Finish with the
+output contract.
+{COMMON_RULES}""",
+    dimensions=["accuracy", "clarity"],
+    limits=AgentLimits(max_iterations=16, max_seconds=300))
+
 AGENT_REGISTRY["structured_data"] = AgentSpec(
     name="structured_data",
     description="Audits and cleans tabular datasets (CSV/TSV/XLSX): schema, missing values, duplicates, "
@@ -194,7 +217,7 @@ AGENT_REGISTRY["structured_data"] = AgentSpec(
 DIRECT_SPEC = AgentSpec(
     name="direct", description="Answers simple questions with read-only tools.",
     families=["textual", "structured_data", "forms", "visual"], capabilities=["lookup"],
-    tools=[*READ_TOOLS, "inspect_dataset", "inspect_column", "query_dataset", "get_rows", *FORM_READ],
+    tools=[*READ_TOOLS, "inspect_dataset", "inspect_column", "query_dataset", "get_rows", *FORM_READ, "list_images"],
     skill_categories=set(), system_prompt=DIRECT_PROMPT,
     model_role="orchestrator", limits=AgentLimits(max_iterations=6, max_seconds=90),
     output_schema=None)

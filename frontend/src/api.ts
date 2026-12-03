@@ -8,7 +8,8 @@ export interface Doc {
 export interface Element {
   id: string; type: "heading" | "paragraph" | "list_item" | "table" | "image" | "field"; content: string;
   level: number | null; parent_id: string | null;
-  data: { rows?: string[][]; name?: string; label?: string; field_type?: string; required?: boolean; required_if?: { field: string; equals?: string } | null };
+  metadata?: { source?: string; confidence?: number; needs_review?: boolean };
+  data: { asset?: string; kind?: string; confidence?: number | null; needs_review?: boolean; unreadable?: string[]; decorative?: boolean; analysis_error?: string; rows?: string[][]; name?: string; label?: string; field_type?: string; required?: boolean; required_if?: { field: string; equals?: string } | null };
   source: { page: number | null; order: number; locator: string };
 }
 export interface Structure {
@@ -88,7 +89,9 @@ export const api = {
   tasks: (id: string) => req<Task[]>(`/documents/${id}/tasks`),
   task: (tid: string) => req<Task>(`/tasks/${tid}`),
   agents: (tid: string) => req<Task[]>(`/tasks/${tid}/agents`),
-  createTask: (document_id: string, message: string) => post<Task>("/tasks", { document_id, message }),
+  createTask: (document_id: string, message: string, attachment_ids: string[] = []) => post<Task>("/tasks", { document_id, message, attachment_ids }),
+  attach: (docId: string, file: File) => { const f = new FormData(); f.append("file", file); return req<{ id: string; filename: string; mime: string }>(`/documents/${docId}/attachments`, { method: "POST", body: f }); },
+  assetUrl: (docId: string, elementId: string) => `${API}/documents/${docId}/assets/${elementId}`,
   cancelTask: (tid: string) => post<Task>(`/tasks/${tid}/cancel`),
   downloadUrl: (eid: string) => `${API}/exports/${eid}/download`,
 };

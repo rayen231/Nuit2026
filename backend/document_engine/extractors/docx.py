@@ -7,6 +7,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from document_engine.canonical import ElementBuilder
+from document_engine.extractors.images import embedded_docx_images, image_placeholder
 
 HEADING_STYLE = re.compile(r"^(?:Heading|Titre)\s*(\d)$", re.IGNORECASE)
 
@@ -15,17 +16,22 @@ def _table_rows(table: Table) -> list[list[str]]:
     return [[c.text.strip() for c in row.cells] for row in table.rows]
 
 
-def extract_docx(raw: bytes) -> tuple[list, str | None]:
+def extract_docx(raw: bytes, assets: dict | None = None, mimes: dict | None = None) -> tuple[list, str | None]:
     doc = Document(io.BytesIO(raw))
     b = ElementBuilder()
     title: str | None = doc.core_properties.title or None
-    n_para = n_table = 0
+    n_para = n_table = n_img = 0
+    images = list(embedded_docx_images(raw)) if assets is not None else []
     body = doc.element.body
     for child in body.iterchildren():
         tag = child.tag.rsplit("}", 1)[-1]
         if tag == "p":
             p = Paragraph(child, doc)
             text = p.text.strip()
+            if images and child.xpath(".//a:blip"):
+                data, mime = images.pop(0)
+                n_img += 1
+                image_placeholder(b, data, mime, None, "embedded_image", f"Embedded image {n_img}", assets, mimes)
             if not text:
                 continue
             style = (p.style.name if p.style is not None else "") or ""

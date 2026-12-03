@@ -21,12 +21,14 @@ def _err(exc: service.TaskError) -> HTTPException:
 class TaskIn(BaseModel):
     document_id: str
     message: str
+    attachment_ids: list[str] = []
 
 
 @router.post("/tasks", status_code=202)
 async def create_task(body: TaskIn, idempotency_key: Annotated[str | None, Header()] = None) -> dict:
     try:
-        return service.create_chat_task(body.document_id, body.message, idempotency_key)
+        return service.create_chat_task(body.document_id, body.message, idempotency_key,
+                                        attachment_ids=body.attachment_ids)
     except docs.NotFound as exc:
         raise HTTPException(404, "Document not found") from exc
     except service.TaskError as exc:

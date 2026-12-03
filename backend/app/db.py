@@ -98,6 +98,14 @@ CREATE TABLE IF NOT EXISTS exports (
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  storage_key TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS idempotency (
   scope TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -134,7 +142,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   tokens INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   started_at TEXT,
-  completed_at TEXT
+  completed_at TEXT,
+  attachments TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id, status);
 CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_task_id);
@@ -198,6 +207,7 @@ def connect() -> sqlite3.Connection:
 MIGRATIONS = [  # (table, column, ddl) - additive columns for databases created by older stages
     ("findings", "dimension", "TEXT"),
     ("findings", "review", "TEXT"),
+    ("tasks", "attachments", "TEXT"),
 ]
 
 

@@ -26,7 +26,7 @@ export function Sidebar({ docs, selected, onSelect, onUploaded, health }: {
         onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f) void upload(f); }}
         onClick={() => input.current?.click()}>
         <input ref={input} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
-        {busy ? "Analyse du fichier…" : "Déposer un document (PDF, DOCX, TXT, MD)"}
+        {busy ? "Analyse du fichier (OCR/vision si besoin)…" : "Déposer un document (PDF, DOCX, CSV, XLSX, JSON, image…)"}
       </div>
       {error && <div className="error">{error}</div>}
       <ul className="doclist">

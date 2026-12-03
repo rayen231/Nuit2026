@@ -37,6 +37,7 @@ from intelligence.skills import SkillCatalog, skill_tools
 from intelligence.tools.datasets import build_dataset_tools
 from intelligence.tools.documents import ToolContext, build_document_tools
 from intelligence.tools.forms import build_form_tools
+from intelligence.tools.visual import build_visual_tools
 
 MAX_PLAN_TASKS = 4
 MAX_CONCURRENT_AGENTS = 3
@@ -89,6 +90,9 @@ class Deps:
     finish_child: Callable[..., None] = lambda *a, **k: None
     collect_artifacts: Callable[[str], dict] = lambda root: {"findings": [], "proposals": []}
     save_review: Callable[[str, str, dict], None] = lambda kind, id_, review: None
+    get_asset: Callable[[str, str], tuple[bytes, str] | None] = lambda doc_id, element_id: None
+    vision_ask: Callable[[bytes, str, str], Any] = None  # type: ignore[assignment]  # async (bytes, mime, question)
+    attachments: list[dict] = field(default_factory=list)  # [{id, filename, mime, bytes}]
     skills: SkillCatalog = field(default_factory=SkillCatalog)
     root_task_id: str | None = None
 
@@ -167,9 +171,11 @@ class Orchestrator:
         ctx = ToolContext(
             doc_id=bundle.doc_id, version=bundle.version, canon=bundle.canon, doc_meta=bundle.meta,
             task_id=agent_task_id or d.root_task_id, agent=spec.name, emit=d.emit,
+            get_asset=lambda eid: d.get_asset(bundle.doc_id, eid), vision_ask=d.vision_ask,
             create_proposal=d.create_proposal,
             create_finding=lambda p: d.create_finding(bundle.doc_id, p, agent_task_id or d.root_task_id, spec.name))
-        all_tools = {**build_document_tools(ctx), **build_dataset_tools(ctx), **build_form_tools(ctx)}
+        all_tools = {**build_document_tools(ctx), **build_dataset_tools(ctx), **build_form_tools(ctx),
+                     **build_visual_tools(ctx)}
         names = [n for n in spec.tools if n in all_tools]
         tools = [all_tools[n] for n in names]
         if spec.skill_categories:
@@ -193,6 +199,10 @@ class Orchestrator:
         d = self.deps
         d.emit("status", {"kind": "planning"})
         docs = s["docs"]
+        if d.attachments:  # an attached image is answered by vision + read-only tools: no sub-agent
+            plan = Plan(strategy="direct", complexity="simple", rationale="Image jointe : analyse par le modèle de vision")
+            d.emit("plan_created", {"plan": plan.model_dump()})
+            return {"plan": plan}
         catalog = [a.catalog_entry() for a in eligible_agents(_families(docs))]
         hist = "\n".join(f"{m['role']}: {m['content'][:300]}" for m in s.get("history", [])[-6:])
         msg = ("Documents:\n" + "\n".join(_doc_line(b) for b in docs)
@@ -227,8 +237,21 @@ class Orchestrator:
         d = self.deps
         bundle = s["docs"][0]
         d.emit("agent_started", {"agent": "direct", "goal": s["message"]})
+        context = ""
+        for att in d.attachments:  # multimodal: vision answers the question about each attached image
+            d.emit("tool_called", {"agent": "vision", "tool": "ask_about_image", "call_id": att["id"],
+                                   "args": {"attachment": att["filename"], "question": s["message"][:120]}})
+            try:
+                seen = await d.vision_ask(att["bytes"], att["mime"], s["message"])
+            except Exception as exc:  # noqa: BLE001 - report, do not crash the task
+                seen = f"(analyse de l'image indisponible : {str(exc)[:120]})"
+            d.emit("tool_result", {"agent": "vision", "tool": "ask_about_image", "call_id": att["id"],
+                                   "error": False, "preview": seen[:300]})
+            context += f"\nImage jointe « {att['filename']} » - analyse par le modèle de vision : {seen}\n"
         res = await self._runner(DIRECT_SPEC, bundle, None).run(
-            f"Document {bundle.doc_id} (v{bundle.version}).\nQuestion: {s['message']}")
+            f"Document {bundle.doc_id} (v{bundle.version}).{context}\nQuestion: {s['message']}"
+            + ("\nReponds en t'appuyant sur l'analyse de l'image ci-dessus (non vérifiée) et, si utile, sur le document."
+               if context else ""))
         d.emit("agent_completed", {"agent": "direct", "exit_reason": res.exit_reason})
         return {"answer": res.text or "(pas de réponse)", "results": []}
 

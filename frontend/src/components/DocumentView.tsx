@@ -40,6 +40,12 @@ export function DocumentView({ doc, version, onVersion, refreshKey }: { doc: Doc
             const hit = needle && e.content.toLowerCase().includes(needle);
             const meta = <span className="elmeta">{e.id}{e.source.page ? ` · p.${e.source.page}` : ""}</span>;
             if (e.type === "heading") return <div key={e.id} id={`el-${e.id}`} className={`el h h${e.level} ${hit ? "hit" : ""}`}>{meta}<div>{e.content}</div></div>;
+            if (e.type === "image") return (
+              <figure key={e.id} id={`el-${e.id}`} className={`el imagefig ${hit ? "hit" : ""}`}>{meta}
+                {e.data.asset && <img src={api.assetUrl(doc.id, e.id)} alt={e.content.slice(0, 80)} loading="lazy" />}
+                <figcaption><Badge>{e.data.kind ?? "image"}</Badge>{e.data.confidence != null && <Badge>OCR {Math.round(e.data.confidence * 100)}%</Badge>}
+                  {e.data.needs_review && <Badge kind="warn">à vérifier</Badge>}{e.data.decorative && <Badge>décoratif</Badge>}
+                  <p>{e.content}</p>{(e.data.unreadable ?? []).length > 0 && <p className="muted">Illisible : {(e.data.unreadable ?? []).join(" ; ")}</p>}</figcaption></figure>);
             if (e.type === "field") return (
               <div key={e.id} id={`el-${e.id}`} className={`el formfield ${hit ? "hit" : ""} ${e.content.trim() ? "" : "empty"}`}>{meta}
                 <label>{e.data.label ?? e.data.name}{e.data.required ? <b className="req"> *</b> : null}{e.data.required_if ? <small className="muted"> (conditionnel)</small> : null}</label>
@@ -47,8 +53,9 @@ export function DocumentView({ doc, version, onVersion, refreshKey }: { doc: Doc
                 <Badge>{e.data.field_type}</Badge></div>);
             if (e.type === "table") return (
               <div key={e.id} id={`el-${e.id}`} className={`el ${hit ? "hit" : ""}`}>{meta}
-                <DocTable rows={e.data.rows ?? []} /></div>);
-            return <div key={e.id} id={`el-${e.id}`} className={`el ${e.type} ${hit ? "hit" : ""}`}>{meta}<p>{e.type === "list_item" ? "• " : ""}{e.content}</p></div>;
+                {e.metadata?.source === "ocr" && <Badge kind={e.metadata.needs_review ? "warn" : ""}>OCR {Math.round((e.metadata.confidence ?? 0) * 100)}%</Badge>}<DocTable rows={e.data.rows ?? []} /></div>);
+            const ocr = e.metadata?.source === "ocr";
+            return <div key={e.id} id={`el-${e.id}`} className={`el ${e.type} ${hit ? "hit" : ""} ${ocr && e.metadata?.needs_review ? "lowconf" : ""}`}>{meta}<p>{e.type === "list_item" ? "• " : ""}{e.content}{ocr && e.metadata?.confidence != null && <Badge kind={e.metadata.needs_review ? "warn" : ""}>OCR {Math.round(e.metadata.confidence * 100)}%{e.metadata.needs_review ? " · à vérifier" : ""}</Badge>}</p></div>;
           })}
         </div>
       </div>

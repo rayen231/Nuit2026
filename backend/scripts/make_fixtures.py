@@ -183,6 +183,91 @@ def make_form_pdf() -> bytes:
     return doc.tobytes()
 
 
+def _scanify(png: bytes, angle: float = 0.7) -> bytes:
+    """Make a clean render look like a mediocre scan: slight rotation, blur, noise."""
+    import random
+
+    from PIL import Image, ImageFilter
+
+    img = Image.open(io.BytesIO(png)).convert("L").rotate(angle, expand=False, fillcolor=255)
+    img = img.filter(ImageFilter.GaussianBlur(0.7))
+    rnd = random.Random(7)
+    px = img.load()
+    for _ in range(img.width * img.height // 40):
+        x, y = rnd.randrange(img.width), rnd.randrange(img.height)
+        px[x, y] = max(0, px[x, y] - rnd.randrange(30, 90))
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()
+
+
+def make_scan_recu_png() -> bytes:
+    """A donation receipt as a scanned image: header, paragraph, a small table and a tiny footer."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=420, height=520)
+    page.insert_text((40, 50), "REÇU DE DON", fontsize=20, fontname="hebo")
+    page.insert_text((40, 78), "Association Les Jardins Partagés - 12 rue des Lilas, 69003 Lyon", fontsize=9)
+    page.insert_textbox(pymupdf.Rect(40, 100, 380, 170),
+                        "Nous certifions avoir reçu de Madame Marie Dupont la somme de 150 euros "
+                        "au titre d'un don à l'association, en date du 14 mars 2025.", fontsize=11)
+    rows = [("Date", "Montant", "Mode de paiement"), ("14/03/2025", "150,00 €", "Chèque"),
+            ("02/05/2025", "40,00 €", "Virement")]
+    for i, row in enumerate(rows):
+        for j, cell in enumerate(row):
+            x = 40 + j * 115
+            page.draw_rect(pymupdf.Rect(x, 190 + i * 24, x + 115, 214 + i * 24), width=0.8)
+            page.insert_text((x + 5, 206 + i * 24), cell, fontsize=10, fontname="hebo" if i == 0 else "helv")
+    page.insert_text((40, 330), "Fait à Lyon, le 15 mars 2025", fontsize=11)
+    page.insert_text((40, 480), "n° de reçu 2025-0317 - valable pour déduction fiscale", fontsize=5.5)  # tiny: low confidence
+    return _scanify(page.get_pixmap(dpi=130).tobytes("png"))
+
+
+def make_scan_pdf(png: bytes) -> bytes:
+    """Image-only PDF (no text layer) wrapping the scan."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=420, height=520)
+    page.insert_image(page.rect, stream=png)
+    return doc.tobytes()
+
+
+def make_chart_png() -> bytes:
+    """Bar chart: participants per workshop (values readable on the bars)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=420, height=300)
+    page.insert_text((40, 30), "Participants par atelier (2025)", fontsize=14, fontname="hebo")
+    data = [("Jardinage", 70), ("Compostage", 65), ("Cuisine", 40), ("Poterie", 25)]
+    for i, (label, v) in enumerate(data):
+        x = 50 + i * 90
+        h = v * 2.2
+        page.draw_rect(pymupdf.Rect(x, 250 - h, x + 60, 250), color=(0.1, 0.3, 0.7), fill=(0.2, 0.5, 0.85))
+        page.insert_text((x + 18, 244 - h), str(v), fontsize=11, fontname="hebo")
+        page.insert_text((x, 268), label, fontsize=9)
+    page.draw_line((40, 250), (400, 250))
+    return page.get_pixmap(dpi=120).tobytes("png")
+
+
+def make_report_with_chart_docx(chart: bytes) -> bytes:
+    d = Document()
+    d.add_heading("Bilan des ateliers 2025", 1)
+    d.add_paragraph("Les ateliers ont accueilli 135 participants au total sur l'année.")
+    d.add_picture(io.BytesIO(chart), width=None)
+    d.add_paragraph("Le graphique ci-dessus montre la répartition par atelier.")
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def make_report_with_chart_pdf(chart: bytes) -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 80), "Bilan des ateliers 2025", fontsize=20, fontname="hebo")
+    page.insert_textbox(pymupdf.Rect(72, 100, 520, 150),
+                        "Les ateliers ont accueilli 135 participants au total sur l'année.", fontsize=11)
+    page.insert_image(pymupdf.Rect(72, 170, 472, 450), stream=chart)
+    page.insert_textbox(pymupdf.Rect(72, 470, 520, 520), "Le graphique ci-dessus montre la répartition par atelier.", fontsize=11)
+    return doc.tobytes()
+
+
 def make_budget_xlsx() -> bytes:
     """Budget workbook for the cross-document stage: totals DISAGREE with the report (planted)."""
     from openpyxl import Workbook
@@ -213,4 +298,11 @@ if __name__ == "__main__":
     (OUT / "budget_projet.xlsx").write_bytes(make_budget_xlsx())
     (OUT / "demande_inscription.json").write_text(make_form_json(), encoding="utf-8")
     (OUT / "formulaire_adhesion.pdf").write_bytes(make_form_pdf())
+    recu = make_scan_recu_png()
+    chart = make_chart_png()
+    (OUT / "scan_recu_don.png").write_bytes(recu)
+    (OUT / "scan_recu_don.pdf").write_bytes(make_scan_pdf(recu))
+    (OUT / "graphique_participants.png").write_bytes(chart)
+    (OUT / "bilan_ateliers.docx").write_bytes(make_report_with_chart_docx(chart))
+    (OUT / "bilan_ateliers.pdf").write_bytes(make_report_with_chart_pdf(chart))
     print("fixtures written to", OUT)

@@ -6,7 +6,7 @@ validate them; `original` text and evidence locations are verified server-side.
 import json
 import re
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -29,6 +29,8 @@ class ToolContext:
     create_proposal: Callable[[dict], dict] | None = None  # takes a ProposalCreate-shaped dict
     create_finding: Callable[[dict], dict] | None = None
     emit: Callable[[str, dict], None] | None = None
+    get_asset: Callable[[str], tuple[bytes, str] | None] | None = None  # element id -> (bytes, mime)
+    vision_ask: Callable[[bytes, str, str], Awaitable[str]] | None = None
     consecutive_failures: int = field(default=0, init=False)
 
     def say(self, event: str, **payload: Any) -> None:

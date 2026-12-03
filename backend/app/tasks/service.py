@@ -12,6 +12,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from app import db
+from app.config import get_settings
 from app.documents import service as docs
 from app.findings import service as findings
 from app.findings.service import FindingIn
@@ -19,6 +20,7 @@ from app.llm.router import get_model_chain
 from app.proposals import service as proposals
 from app.proposals.models import ProposalCreate
 from app.tasks.events import TaskStream
+from app.vision import ask_about_image
 from intelligence.orchestrator import Deps, DocBundle, Orchestrator
 
 DEFAULT_USER = docs.DEFAULT_USER
@@ -39,7 +41,7 @@ def _now() -> str:
 
 def _task_row(r) -> dict:
     d = dict(r)
-    for k in ("document_ids", "plan", "output"):
+    for k in ("document_ids", "plan", "output", "attachments"):
         d[k] = json.loads(d[k]) if d[k] else None
     return d
 
@@ -93,7 +95,8 @@ def recover_after_restart() -> int:
 
 # ------------------------------------------------------------------ create
 def create_chat_task(document_id: str, message: str, idempotency_key: str | None = None,
-                     start: bool = True, orchestrator_factory: Callable | None = None) -> dict:
+                     start: bool = True, orchestrator_factory: Callable | None = None,
+                     attachment_ids: list[str] | None = None) -> dict:
     docs.get_document(document_id)  # 404 if missing
     message = message.strip()
     if not message:
@@ -114,9 +117,13 @@ def create_chat_task(document_id: str, message: str, idempotency_key: str | None
         if busy:
             raise TaskError(409, "session_busy", f"Task {busy['id']} is still running for this document")
         now = _now()
-        conn.execute("INSERT INTO tasks (id, kind, session_id, document_ids, input, status, created_at)"
-                     " VALUES (?,?,?,?,?,'queued',?)",
-                     (tid, "chat", document_id, json.dumps([document_id]), message, now))
+        for aid in attachment_ids or []:
+            if not conn.execute("SELECT 1 FROM attachments WHERE id=? AND session_id=?", (aid, document_id)).fetchone():
+                raise TaskError(422, "bad_attachment", f"Unknown attachment {aid}")
+        conn.execute("INSERT INTO tasks (id, kind, session_id, document_ids, input, status, created_at, attachments)"
+                     " VALUES (?,?,?,?,?,'queued',?,?)",
+                     (tid, "chat", document_id, json.dumps([document_id]), message, now,
+                      json.dumps(attachment_ids or [])))
         conn.execute("INSERT INTO chat_messages (session_id, role, content, task_id, created_at)"
                      " VALUES (?,?,?,?,?)", (document_id, "user", message, tid, now))
         if idempotency_key:
@@ -186,7 +193,23 @@ def build_deps(tid: str, stream: TaskStream) -> Deps:
     def save_review(kind: str, item_id: str, review: dict) -> None:
         (findings.save_review if kind == "finding" else proposals.save_review)(item_id, review)
 
-    return Deps(load_doc=load_doc, create_proposal=create_proposal, create_finding=create_finding,
+    def get_asset(doc_id: str, element_id: str) -> tuple[bytes, str] | None:
+        _, canon = docs.load_version(doc_id)
+        el = canon.by_id(element_id)
+        key = el.data.get("asset") if el is not None and el.type == "image" else None
+        path = get_settings().data_dir / key if key else None
+        return (path.read_bytes(), el.data.get("mime") or "image/png") if path and path.is_file() else None
+
+    def load_attachments() -> list[dict]:
+        with db.read() as conn:
+            row = conn.execute("SELECT attachments, session_id FROM tasks WHERE id=?", (tid,)).fetchone()
+            ids = json.loads(row["attachments"]) if row and row["attachments"] else []
+            rows = [conn.execute("SELECT * FROM attachments WHERE id=?", (a,)).fetchone() for a in ids]
+        return [{"id": r["id"], "filename": r["filename"], "mime": r["mime"],
+                 "bytes": (get_settings().data_dir / r["storage_key"]).read_bytes()} for r in rows if r]
+
+    return Deps(load_doc=load_doc, get_asset=get_asset, vision_ask=ask_about_image,
+                attachments=load_attachments(), create_proposal=create_proposal, create_finding=create_finding,
                 chain_factory=get_model_chain, emit=stream,
                 is_cancelled=lambda: tid in CANCEL_FLAGS, start_child=start_child,
                 finish_child=finish_child, collect_artifacts=collect_artifacts,

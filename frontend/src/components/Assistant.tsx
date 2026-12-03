@@ -15,6 +15,8 @@ export function Assistant({ doc, onChanged }: { doc: Doc; onChanged: () => void 
   const [taskId, setTaskId] = useState<string | null>(null);
   const [task, setTask] = useState<Task | null>(null);
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<{ id: string; name: string; url: string }[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -37,13 +39,22 @@ export function Assistant({ doc, onChanged }: { doc: Doc; onChanged: () => void 
   const { events, live, done } = useTaskStream(taskId, () => { void refresh(); });
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, events.length]);
 
+  async function attach(file: File) {
+    setError(null);
+    try {
+      const a = await api.attach(doc.id, file);
+      setFiles((f) => [...f, { id: a.id, name: a.filename, url: URL.createObjectURL(file) }]);
+    } catch (e) { setError((e as Error).message); }
+  }
+
   async function send(msg: string) {
     if (!msg.trim()) return;
     setError(null);
     try {
-      const t = await api.createTask(doc.id, msg);
-      setMessages((m) => [...m, { role: "user", content: msg, task_id: t.id, created_at: new Date().toISOString() }]);
-      setTask(t); setTaskId(t.id); setText("");
+      const t = await api.createTask(doc.id, msg, files.map((f) => f.id));
+      const shown = files.length ? `${msg}\n📎 ${files.map((f) => f.name).join(", ")}` : msg;
+      setMessages((m) => [...m, { role: "user", content: shown, task_id: t.id, created_at: new Date().toISOString() }]);
+      setTask(t); setTaskId(t.id); setText(""); setFiles([]);
     } catch (e) { setError((e as Error).message); }
   }
   const running = task ? ["queued", "running"].includes(task.status) && !done : false;
@@ -62,7 +73,11 @@ export function Assistant({ doc, onChanged }: { doc: Doc; onChanged: () => void 
           <div ref={bottom} />
         </div>
         {error && <div className="error">{error}</div>}
+        {files.length > 0 && <div className="attachrow">{files.map((f) => (
+          <span key={f.id} className="attachchip"><img src={f.url} alt="" />{f.name}<button type="button" onClick={() => setFiles((x) => x.filter((y) => y.id !== f.id))}>×</button></span>))}</div>}
         <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+          <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void attach(f); e.target.value = ""; }} />
+          <button type="button" className="ghost" title="Joindre une image (analysée par le modèle de vision)" disabled={running} onClick={() => picker.current?.click()}>📎</button>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Votre demande…" disabled={running} />
           <button className="primary" disabled={running || !text.trim()}>{running ? "…" : "Envoyer"}</button>
         </form>

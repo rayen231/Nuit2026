@@ -6,7 +6,7 @@ Proposals target these IDs.
 """
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 ElementType = Literal["heading", "paragraph", "list_item", "table", "image", "field"]
 
@@ -40,6 +40,9 @@ class DocumentInfo(BaseModel):
 class CanonicalDocument(BaseModel):
     info: DocumentInfo
     elements: list[Element]
+    # binary assets (images) discovered during extraction: element id -> bytes (not serialised)
+    _assets: dict[str, bytes] = PrivateAttr(default_factory=dict)
+    _asset_mimes: dict[str, str] = PrivateAttr(default_factory=dict)
 
     def by_id(self, element_id: str) -> Element | None:
         return next((e for e in self.elements if e.id == element_id), None)
