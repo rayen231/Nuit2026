@@ -1,4 +1,5 @@
 """Application settings, loaded from environment / .env (never hardcode model names)."""
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,4 +22,10 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    # LangChain provider clients read keys from the process environment, not from our settings.
+    for name, value in (("GOOGLE_API_KEY", settings.google_api_key),
+                        ("GROQ_API_KEY", settings.groq_api_key)):
+        if value:
+            os.environ.setdefault(name, value)
+    return settings

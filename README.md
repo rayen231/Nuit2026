@@ -31,5 +31,6 @@ classified but rejected with HTTP 415 until their stage. Data lives in `./data` 
 ```bash
 cd backend && uv run pytest -q && uv run ruff check .
 cd backend && uv run python scripts/ping_model.py [role]   # real model call
+cd backend && uv run python scripts/live_agent_check.py     # real tool-calling agent on each provider
 cd backend && uv run python scripts/ping_model.py --force-fallback   # test Groq fallback
 ```
