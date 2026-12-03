@@ -168,9 +168,21 @@ CREATE TABLE IF NOT EXISTS findings (
   status TEXT NOT NULL DEFAULT 'open',
   dimension TEXT,
   review TEXT,
+  documents TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_findings_doc ON findings(document_id, status);
+CREATE TABLE IF NOT EXISTS document_facts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_id TEXT NOT NULL REFERENCES documents(id),
+  version INTEGER NOT NULL,
+  fact_type TEXT NOT NULL,
+  normalized_value TEXT NOT NULL,
+  label TEXT NOT NULL,
+  source_element_id TEXT NOT NULL,
+  context TEXT,
+  UNIQUE(document_id, version, source_element_id, label, normalized_value)
+);
 CREATE TABLE IF NOT EXISTS chat_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
@@ -208,6 +220,7 @@ MIGRATIONS = [  # (table, column, ddl) - additive columns for databases created 
     ("findings", "dimension", "TEXT"),
     ("findings", "review", "TEXT"),
     ("tasks", "attachments", "TEXT"),
+    ("findings", "documents", "TEXT"),
 ]
 
 
