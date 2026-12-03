@@ -18,6 +18,7 @@ from langgraph.types import Send
 
 from app.llm.chain import ModelChain, text_of
 from app.llm.router import load_roles
+from document_engine.facts import extract_document_facts
 from intelligence.registry import (
     AGENT_REGISTRY,
     DIRECT_SPEC,
@@ -34,6 +35,7 @@ from intelligence.runtime.agent import (
 )
 from intelligence.schemas import Plan, PlanTask, ReviewReport
 from intelligence.skills import SkillCatalog, skill_tools
+from intelligence.tools.crossdoc import build_crossdoc_tools
 from intelligence.tools.datasets import build_dataset_tools
 from intelligence.tools.documents import ToolContext, build_document_tools
 from intelligence.tools.forms import build_form_tools
@@ -49,6 +51,9 @@ Decide HOW to execute the user's request. Choose the cheapest strategy that work
 - "single_agent": one specialist can do the job (correct/improve/review one aspect of a document).
 - "parallel": a COMPLEX audit of one document: independent specialists each cover a different aspect
   at the same time (e.g. quality + consistency + completeness). Never give two agents the same aspect.
+- With SEVERAL documents (e.g. a report + its budget spreadsheet): comparing/checking consistency between them
+  is the job of the cross_document agent ("single_agent"); add per-document specialists only if the user also
+  asks to analyse each document.
 - "sequential": later steps depend on earlier results. "hybrid": a mix of both.
 Do NOT delegate single tool calls or mechanical work. Do NOT delegate the whole goal to one worker when
 you can answer directly. Choose agents ONLY from the catalog. Each task needs a precise goal (the agent
@@ -90,6 +95,7 @@ class Deps:
     finish_child: Callable[..., None] = lambda *a, **k: None
     collect_artifacts: Callable[[str], dict] = lambda root: {"findings": [], "proposals": []}
     save_review: Callable[[str, str, dict], None] = lambda kind, id_, review: None
+    facts_for: Callable[[Any], list] = lambda bundle: extract_document_facts(bundle.canon)
     get_asset: Callable[[str, str], tuple[bytes, str] | None] = lambda doc_id, element_id: None
     vision_ask: Callable[[bytes, str, str], Any] = None  # type: ignore[assignment]  # async (bytes, mime, question)
     attachments: list[dict] = field(default_factory=list)  # [{id, filename, mime, bytes}]
@@ -119,8 +125,11 @@ def _families(docs: list[DocBundle]) -> list[str]:
 
 
 def _fallback_plan(message: str, docs: list[DocBundle]) -> Plan:
-    agents = eligible_agents(_families(docs))
+    agents = eligible_agents(_families(docs), len(docs))
     low = message.lower()
+    if len(docs) > 1 and any(a.name == "cross_document" for a in agents):
+        return Plan(strategy="single_agent", complexity="complex", rationale="fallback: several documents",
+                    tasks=[PlanTask(agent="cross_document", goal=message, document_ids=[d.doc_id for d in docs])])
     if any(t in low for t in TRIVIAL) or not agents:
         return Plan(strategy="direct", complexity="simple", rationale="fallback: trivial/no agent")
     doc_id = docs[0].doc_id
@@ -137,14 +146,15 @@ def _fallback_plan(message: str, docs: list[DocBundle]) -> Plan:
 def _guard(plan: Plan, message: str, docs: list[DocBundle]) -> Plan:
     """Deterministic guardrails over the LLM plan."""
     ids = {d.doc_id for d in docs}
-    allowed = {a.name for a in eligible_agents(_families(docs))}
+    allowed = {a.name for a in eligible_agents(_families(docs), len(docs))}
     if any(t in message.lower() for t in TRIVIAL):
         return Plan(strategy="direct", complexity="simple", rationale="trivial request: no sub-agent")
-    seen: set[str] = set()
+    seen: set = set()
     tasks: list[PlanTask] = []
     for t in plan.tasks:
-        if t.agent in AGENT_REGISTRY and t.agent in allowed and t.agent not in seen and len(tasks) < MAX_PLAN_TASKS:
-            seen.add(t.agent)
+        key = (t.agent, tuple(sorted(t.document_ids)))
+        if t.agent in AGENT_REGISTRY and t.agent in allowed and key not in seen and len(tasks) < MAX_PLAN_TASKS:
+            seen.add(key)
             tasks.append(PlanTask(agent=t.agent, goal=t.goal or message,
                                   document_ids=[i for i in t.document_ids if i in ids] or [docs[0].doc_id]))
     if plan.strategy == "direct":
@@ -162,6 +172,7 @@ def _guard(plan: Plan, message: str, docs: list[DocBundle]) -> Plan:
 class Orchestrator:
     def __init__(self, deps: Deps):
         self.deps = deps
+        self.bundles: dict[str, DocBundle] = {}
         self.graph = self._build()
 
     # ------------------------------------------------------------------ helpers
@@ -174,8 +185,12 @@ class Orchestrator:
             get_asset=lambda eid: d.get_asset(bundle.doc_id, eid), vision_ask=d.vision_ask,
             create_proposal=d.create_proposal,
             create_finding=lambda p: d.create_finding(bundle.doc_id, p, agent_task_id or d.root_task_id, spec.name))
+        if len(self.bundles) > 1:  # multi-document task: cross-document tools exist only then
+            ctx.bundles = self.bundles
+            ctx.facts_for = lambda did: d.facts_for(self.bundles[did])
         all_tools = {**build_document_tools(ctx), **build_dataset_tools(ctx), **build_form_tools(ctx),
-                     **build_visual_tools(ctx)}
+                     **build_visual_tools(ctx),
+                     **(build_crossdoc_tools(ctx) if len(self.bundles) > 1 else {})}
         names = [n for n in spec.tools if n in all_tools]
         tools = [all_tools[n] for n in names]
         if spec.skill_categories:
@@ -203,7 +218,7 @@ class Orchestrator:
             plan = Plan(strategy="direct", complexity="simple", rationale="Image jointe : analyse par le modèle de vision")
             d.emit("plan_created", {"plan": plan.model_dump()})
             return {"plan": plan}
-        catalog = [a.catalog_entry() for a in eligible_agents(_families(docs))]
+        catalog = [a.catalog_entry() for a in eligible_agents(_families(docs), len(docs))]
         hist = "\n".join(f"{m['role']}: {m['content'][:300]}" for m in s.get("history", [])[-6:])
         msg = ("Documents:\n" + "\n".join(_doc_line(b) for b in docs)
                + f"\n\nAgent catalog:\n{json.dumps(catalog, ensure_ascii=False)}"
@@ -262,8 +277,10 @@ class Orchestrator:
         d.emit("agent_started", {"agent": spec.name, "goal": task.goal, "task_id": child,
                                  "document_id": bundle.doc_id})
         runner = self._runner(spec, bundle, child or None)
+        others = "" if len(self.bundles) < 2 else " Documents of this task: " + "; ".join(
+            f"{b.doc_id} = {b.meta.get('name')} (v{b.version})" for b in self.bundles.values()) + "."
         goal = (f"CONTEXT: document id={bundle.doc_id}, name={bundle.meta.get('name')}, "
-                f"version={bundle.version}. You know nothing of the prior conversation. "
+                f"version={bundle.version}.{others} You know nothing of the prior conversation. "
                 f"Your assigned aspect: {', '.join(spec.dimensions) or 'as described in your role'}.\n"
                 f"TASK: {task.goal}")
         try:
@@ -398,6 +415,7 @@ class Orchestrator:
 
     async def run(self, message: str, doc_ids: list[str], history: list[dict] | None = None) -> dict:
         docs = [self.deps.load_doc(i) for i in doc_ids]
+        self.bundles = {b.doc_id: b for b in docs}
         out = await self.graph.ainvoke({"message": message, "history": history or [], "docs": docs,
                                         "results": []})
         return {"answer": out["answer"], "plan": out["plan"].model_dump(),

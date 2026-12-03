@@ -51,7 +51,7 @@ def main() -> None:
         docs = [call(base, "/documents/upload", files=[(f, (FIX / f).read_bytes())]) for f in a.fixtures]
         for d in docs:
             print(f"uploaded {d['name']}: {d['detected_family']} / {d['source_format']} / {d['language']}")
-        t = call(base, "/tasks", {"document_id": docs[0]["id"], "message": a.message})
+        t = call(base, "/tasks", {"document_id": docs[0]["id"], "document_ids": [d["id"] for d in docs[1:]], "message": a.message})
         end = time.time() + a.timeout
         while time.time() < end:
             time.sleep(3)

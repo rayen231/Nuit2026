@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from app import db
 from app.config import get_settings
 from app.documents import service as docs
+from app.facts import service as facts_service
 from app.findings import service as findings
 from app.findings.service import FindingIn
 from app.llm.router import get_model_chain
@@ -96,8 +97,11 @@ def recover_after_restart() -> int:
 # ------------------------------------------------------------------ create
 def create_chat_task(document_id: str, message: str, idempotency_key: str | None = None,
                      start: bool = True, orchestrator_factory: Callable | None = None,
-                     attachment_ids: list[str] | None = None) -> dict:
+                     attachment_ids: list[str] | None = None, document_ids: list[str] | None = None) -> dict:
     docs.get_document(document_id)  # 404 if missing
+    all_docs = [document_id, *[d for d in (document_ids or []) if d != document_id]][:5]
+    for extra in all_docs[1:]:
+        docs.get_document(extra)
     message = message.strip()
     if not message:
         raise TaskError(422, "empty_message", "Message is empty")
@@ -122,7 +126,7 @@ def create_chat_task(document_id: str, message: str, idempotency_key: str | None
                 raise TaskError(422, "bad_attachment", f"Unknown attachment {aid}")
         conn.execute("INSERT INTO tasks (id, kind, session_id, document_ids, input, status, created_at, attachments)"
                      " VALUES (?,?,?,?,?,'queued',?,?)",
-                     (tid, "chat", document_id, json.dumps([document_id]), message, now,
+                     (tid, "chat", document_id, json.dumps(all_docs), message, now,
                       json.dumps(attachment_ids or [])))
         conn.execute("INSERT INTO chat_messages (session_id, role, content, task_id, created_at)"
                      " VALUES (?,?,?,?,?)", (document_id, "user", message, tid, now))
@@ -154,7 +158,8 @@ def build_deps(tid: str, stream: TaskStream) -> Deps:
 
     def create_finding(doc_id: str, payload: dict, task_id: str | None, agent: str) -> dict:
         canon = canon_cache.get(doc_id) or docs.load_version(doc_id)[1]
-        return findings.create_finding(doc_id, canon, FindingIn(**payload), task_id, agent)  # type: ignore[arg-type]
+        return findings.create_finding(doc_id, canon, FindingIn(**payload), task_id, agent,  # type: ignore[arg-type]
+                                       canons=canon_cache)
 
     def start_child(agent: str, goal: str, doc_id: str) -> str:
         cid = f"TASK-{uuid.uuid4().hex[:10].upper()}"
@@ -209,7 +214,8 @@ def build_deps(tid: str, stream: TaskStream) -> Deps:
                  "bytes": (get_settings().data_dir / r["storage_key"]).read_bytes()} for r in rows if r]
 
     return Deps(load_doc=load_doc, get_asset=get_asset, vision_ask=ask_about_image,
-                attachments=load_attachments(), create_proposal=create_proposal, create_finding=create_finding,
+                attachments=load_attachments(),
+                facts_for=lambda b: facts_service.get_facts(b.doc_id, b.version, b.canon), create_proposal=create_proposal, create_finding=create_finding,
                 chain_factory=get_model_chain, emit=stream,
                 is_cancelled=lambda: tid in CANCEL_FLAGS, start_child=start_child,
                 finish_child=finish_child, collect_artifacts=collect_artifacts,

@@ -53,8 +53,8 @@ export default function App() {
               </nav>
             </header>
             <section className="panel">
-              {tab === "assistant" && <Assistant key={doc.id} doc={doc} onChanged={changed} />}
-              {tab === "review" && <Review doc={doc} refreshKey={refreshKey} onChanged={changed} />}
+              {tab === "assistant" && <Assistant key={doc.id} doc={doc} docs={docs} onChanged={changed} />}
+              {tab === "review" && <Review doc={doc} docs={docs} refreshKey={refreshKey} onChanged={changed} />}
               {tab === "document" && <DocumentView doc={doc} version={viewVersion} onVersion={setViewVersion} refreshKey={refreshKey} />}
               {tab === "history" && <History doc={doc} refreshKey={refreshKey} onChanged={changed} onView={(v) => { setViewVersion(v); setTab("document"); }} />}
             </section>

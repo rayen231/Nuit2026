@@ -19,6 +19,7 @@ FindingType = Literal[
 
 
 class EvidenceIn(BaseModel):
+    document_id: str | None = None  # cross-document findings: which document the quote comes from
     element_id: str
     quote: str = Field(min_length=3)
     explanation: str = ""
@@ -67,24 +68,32 @@ def _fold(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().casefold()
 
 
-def verify_evidence(canon: CanonicalDocument, evidence: list[EvidenceIn]) -> list[dict]:
+def verify_evidence(canon: CanonicalDocument, evidence: list[EvidenceIn], canons: dict | None = None,
+                    primary_id: str | None = None) -> list[dict]:
     """Deterministic evidence-location check: element exists and quote appears verbatim."""
     out = []
     for ev in evidence:
-        el = canon.by_id(ev.element_id)
+        target = canon
+        if ev.document_id and canons is not None and ev.document_id != primary_id:
+            target = canons.get(ev.document_id)
+            if target is None:
+                raise FindingError(f"Evidence document '{ev.document_id}' is not part of this task")
+        el = target.by_id(ev.element_id)
         if el is None:
-            raise FindingError(f"Evidence element '{ev.element_id}' does not exist in this document")
+            raise FindingError(f"Evidence element '{ev.element_id}' does not exist in {ev.document_id or 'this document'}")
         if _fold(ev.quote) not in _fold(element_text(el)):
             raise FindingError(
                 f"Quote not found verbatim in {ev.element_id}. Copy the exact text from the "
                 f"document (element content starts: '{el.content[:80]}')")
-        out.append({**ev.model_dump(), "verified": True, "location": el.source.locator})
+        out.append({**ev.model_dump(), "document_id": ev.document_id or primary_id, "verified": True,
+                    "location": el.source.locator})
     return out
 
 
 def create_finding(doc_id: str, canon: CanonicalDocument, f: FindingIn, task_id: str | None,
-                   agent: str | None) -> dict:
-    evidence = verify_evidence(canon, f.evidence)
+                   agent: str | None, canons: dict | None = None) -> dict:
+    evidence = verify_evidence(canon, f.evidence, canons, doc_id)
+    involved = sorted({e["document_id"] for e in evidence if e["document_id"] != doc_id})
     fid = f"FND-{uuid.uuid4().hex[:8].upper()}"
     now = datetime.now(UTC).isoformat()
     with db.write() as conn:  # duplicate check + insert are atomic (parallel agents race otherwise)
@@ -102,9 +111,10 @@ def create_finding(doc_id: str, canon: CanonicalDocument, f: FindingIn, task_id:
             return {**dup, **merged, "deduplicated": True}
         conn.execute(
             "INSERT INTO findings (id, document_id, task_id, agent, finding_type, severity,"
-            " description, evidence, confidence, status, dimension, created_at) VALUES (?,?,?,?,?,?,?,?,?,'open',?,?)",
+            " description, evidence, confidence, status, dimension, documents, created_at) VALUES (?,?,?,?,?,?,?,?,?,'open',?,?,?)",
             (fid, doc_id, task_id, agent, f.finding_type, f.severity, f.description,
-             json.dumps(evidence, ensure_ascii=False), f.confidence, f.dimension, now))
+             json.dumps(evidence, ensure_ascii=False), f.confidence, f.dimension,
+             json.dumps(involved) if involved else None, now))
         db.audit(conn, "agent", agent or "agent", "finding_created", "finding", fid, doc_id,
                  {"type": f.finding_type, "severity": f.severity, "task_id": task_id})
     return get_finding(fid)
@@ -114,6 +124,7 @@ def _row(r) -> dict:
     d = dict(r)
     d["evidence"] = json.loads(d["evidence"])
     d["review"] = json.loads(d["review"]) if d.get("review") else None
+    d["documents"] = json.loads(d["documents"]) if d.get("documents") else []
     return d
 
 
@@ -156,7 +167,8 @@ def get_finding(fid: str) -> dict:
 
 
 def list_findings(doc_id: str, status: str | None = None) -> list[dict]:
-    q, args = "SELECT * FROM findings WHERE document_id=?", [doc_id]
+    """Findings of a document, including cross-document findings that involve it."""
+    q, args = "SELECT * FROM findings WHERE (document_id=? OR documents LIKE ?)", [doc_id, f'%"{doc_id}"%']
     if status:
         q += " AND status=?"
         args.append(status)

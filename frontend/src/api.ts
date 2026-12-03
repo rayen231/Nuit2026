@@ -26,11 +26,11 @@ export interface Proposal {
   validation: Validation; status: string; source: string; recommended_alternative: string | null;
   error: string | null; stale: boolean; alternatives: Alternative[]; created_at: string;
 }
-export interface FindingEvidence { element_id: string; quote: string; explanation: string; location: string; verified: boolean }
+export interface FindingEvidence { document_id?: string; element_id: string; quote: string; explanation: string; location: string; verified: boolean }
 export interface Finding {
   id: string; document_id: string; task_id: string | null; agent: string | null; finding_type: string;
   severity: "low" | "medium" | "high"; description: string; evidence: FindingEvidence[]; status: string; created_at: string;
-  dimension: string | null; review: Review | null;
+  dimension: string | null; review: Review | null; documents?: string[];
 }
 export interface QualityDim { dimension: string; question: string; status: "issues_found" | "no_issues_found" | "not_assessed"; findings: number; severity: { high: number; medium: number; low: number }; covered_by: string[] }
 export interface Plan { strategy: string; complexity: string; rationale: string; tasks: { agent: string; goal: string; document_ids: string[] }[] }
@@ -89,7 +89,7 @@ export const api = {
   tasks: (id: string) => req<Task[]>(`/documents/${id}/tasks`),
   task: (tid: string) => req<Task>(`/tasks/${tid}`),
   agents: (tid: string) => req<Task[]>(`/tasks/${tid}/agents`),
-  createTask: (document_id: string, message: string, attachment_ids: string[] = []) => post<Task>("/tasks", { document_id, message, attachment_ids }),
+  createTask: (document_id: string, message: string, attachment_ids: string[] = [], document_ids: string[] = []) => post<Task>("/tasks", { document_id, message, attachment_ids, document_ids }),
   attach: (docId: string, file: File) => { const f = new FormData(); f.append("file", file); return req<{ id: string; filename: string; mime: string }>(`/documents/${docId}/attachments`, { method: "POST", body: f }); },
   assetUrl: (docId: string, elementId: string) => `${API}/documents/${docId}/assets/${elementId}`,
   cancelTask: (tid: string) => post<Task>(`/tasks/${tid}/cancel`),

@@ -10,11 +10,12 @@ const SUGGESTIONS = [
   "Corrige les fautes et clarifie l'introduction.",
 ];
 
-export function Assistant({ doc, onChanged }: { doc: Doc; onChanged: () => void }) {
+export function Assistant({ doc, docs, onChanged }: { doc: Doc; docs: Doc[]; onChanged: () => void }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [task, setTask] = useState<Task | null>(null);
   const [text, setText] = useState("");
+  const [extra, setExtra] = useState<string[]>([]);
   const [files, setFiles] = useState<{ id: string; name: string; url: string }[]>([]);
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +29,7 @@ export function Assistant({ doc, onChanged }: { doc: Doc; onChanged: () => void 
 
   // Recover on mount / document change: attach to the most recent task (replays its events).
   useEffect(() => {
-    setTaskId(null); setTask(null); setError(null);
+    setTaskId(null); setTask(null); setError(null); setExtra([]);
     void (async () => {
       setMessages(await api.chat(doc.id));
       const tasks = await api.tasks(doc.id);
@@ -51,7 +52,7 @@ export function Assistant({ doc, onChanged }: { doc: Doc; onChanged: () => void 
     if (!msg.trim()) return;
     setError(null);
     try {
-      const t = await api.createTask(doc.id, msg, files.map((f) => f.id));
+      const t = await api.createTask(doc.id, msg, files.map((f) => f.id), extra);
       const shown = files.length ? `${msg}\n📎 ${files.map((f) => f.name).join(", ")}` : msg;
       setMessages((m) => [...m, { role: "user", content: shown, task_id: t.id, created_at: new Date().toISOString() }]);
       setTask(t); setTaskId(t.id); setText(""); setFiles([]);
@@ -75,6 +76,14 @@ export function Assistant({ doc, onChanged }: { doc: Doc; onChanged: () => void 
         {error && <div className="error">{error}</div>}
         {files.length > 0 && <div className="attachrow">{files.map((f) => (
           <span key={f.id} className="attachchip"><img src={f.url} alt="" />{f.name}<button type="button" onClick={() => setFiles((x) => x.filter((y) => y.id !== f.id))}>×</button></span>))}</div>}
+        {docs.length > 1 && (
+          <div className="attachrow" title="Les agents comparent alors les documents entre eux (agent inter-documents)">
+            <small className="muted">Comparer avec :</small>
+            {docs.filter((d) => d.id !== doc.id).map((d) => (
+              <label key={d.id} className={`attachchip ${extra.includes(d.id) ? "on" : ""}`}>
+                <input type="checkbox" checked={extra.includes(d.id)} onChange={(e) => setExtra((x) => e.target.checked ? [...x, d.id] : x.filter((y) => y !== d.id))} /> {d.name}
+              </label>))}
+          </div>)}
         <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
           <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void attach(f); e.target.value = ""; }} />
           <button type="button" className="ghost" title="Joindre une image (analysée par le modèle de vision)" disabled={running} onClick={() => picker.current?.click()}>📎</button>

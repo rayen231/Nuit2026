@@ -19,17 +19,17 @@ function QualityGrid({ dims }: { dims: QualityDim[] }) {
   );
 }
 
-function FindingsPanel({ findings, dims, onChange }: { findings: Finding[]; dims: QualityDim[]; onChange: () => void }) {
+function FindingsPanel({ findings, dims, names, onChange }: { findings: Finding[]; dims: QualityDim[]; names: Record<string, string>; onChange: () => void }) {
   if (findings.length === 0 && !dims.some((d) => d.status !== "not_assessed")) return <Empty>Aucun constat pour l'instant.</Empty>;
   return (
     <div className="findings">
       <QualityGrid dims={dims} />
       {findings.map((f) => (
         <div key={f.id} className={`finding sev-${f.severity} ${f.status}`}>
-          <div className="fhead"><Badge kind={`sev-${f.severity}`}>{f.severity}</Badge> <Badge>{f.finding_type}</Badge> {f.dimension && <Badge>{DIM_LABEL[f.dimension] ?? f.dimension}</Badge>} {f.agent && <Badge>{f.agent}</Badge>} <StatusBadge status={f.status} /> <ReviewBadge review={f.review} /></div>
+          <div className="fhead"><Badge kind={`sev-${f.severity}`}>{f.severity}</Badge> <Badge>{f.finding_type}</Badge> {f.dimension && <Badge>{DIM_LABEL[f.dimension] ?? f.dimension}</Badge>} {(f.documents ?? []).length > 0 || new Set(f.evidence.map((e) => e.document_id)).size > 1 ? <Badge kind="warn">inter-documents</Badge> : null} {f.agent && <Badge>{f.agent}</Badge>} <StatusBadge status={f.status} /> <ReviewBadge review={f.review} /></div>
           <p>{f.description}</p>
           {f.evidence.map((e, i) => (
-            <blockquote key={i}><q>{e.quote}</q><small>{e.element_id} · {e.location} {e.verified && "· ✓ citation vérifiée"}</small></blockquote>
+            <blockquote key={i}><q>{e.quote}</q><small>{e.document_id && names[e.document_id] ? `${names[e.document_id]} · ` : ""}{e.element_id} · {e.location} {e.verified && "· ✓ citation vérifiée"}</small></blockquote>
           ))}
           <div className="factions">
             {f.status !== "acknowledged" && <button className="ghost" onClick={() => void api.setFindingStatus(f.id, "acknowledged").then(onChange)}>Pris en compte</button>}
@@ -41,7 +41,7 @@ function FindingsPanel({ findings, dims, onChange }: { findings: Finding[]; dims
   );
 }
 
-export function Review({ doc, refreshKey, onChanged }: { doc: Doc; refreshKey: number; onChanged: () => void }) {
+export function Review({ doc, docs, refreshKey, onChanged }: { doc: Doc; docs: Doc[]; refreshKey: number; onChanged: () => void }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [dims, setDims] = useState<QualityDim[]>([]);
@@ -102,7 +102,7 @@ export function Review({ doc, refreshKey, onChanged }: { doc: Doc; refreshKey: n
       </div>
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
-      {tab === "findings" ? <FindingsPanel findings={findings} dims={dims} onChange={() => void load()} /> : (
+      {tab === "findings" ? <FindingsPanel findings={findings} dims={dims} names={Object.fromEntries(docs.map((d) => [d.id, d.name]))} onChange={() => void load()} /> : (
         <>
           {(selected.length > 0 || approved.length > 0) && (
             <div className="bulkbar">

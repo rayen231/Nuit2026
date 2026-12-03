@@ -106,3 +106,5 @@ button { cursor: pointer; } button:disabled { opacity: .5; cursor: not-allowed; 
 .imagefig figcaption { margin-top: 6px; } .imagefig figcaption p { margin: 4px 0; } .el.lowconf { background: color-mix(in srgb, var(--warn) 14%, transparent); border-left: 3px solid var(--warn); padding-left: 8px; border-radius: 4px; }
 .attachrow { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; } .attachchip { display: inline-flex; align-items: center; gap: 6px; background: var(--chip); border-radius: 8px; padding: 3px 8px; font-size: 12px; }
 .attachchip img { width: 26px; height: 26px; object-fit: cover; border-radius: 4px; } .attachchip button { background: none; border: 0; color: var(--muted); font-size: 15px; }
+
+.attachchip.on { background: color-mix(in srgb, var(--brand) 16%, transparent); outline: 1px solid var(--brand); } .attachchip input { margin: 0; }

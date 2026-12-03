@@ -29,6 +29,8 @@ class ToolContext:
     create_proposal: Callable[[dict], dict] | None = None  # takes a ProposalCreate-shaped dict
     create_finding: Callable[[dict], dict] | None = None
     emit: Callable[[str, dict], None] | None = None
+    bundles: dict | None = None  # multi-document tasks: document id -> DocBundle
+    facts_for: Callable[[str], list] | None = None
     get_asset: Callable[[str], tuple[bytes, str] | None] | None = None  # element id -> (bytes, mime)
     vision_ask: Callable[[bytes, str, str], Awaitable[str]] | None = None
     consecutive_failures: int = field(default=0, init=False)

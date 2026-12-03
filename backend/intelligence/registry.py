@@ -45,6 +45,7 @@ Answer concisely from tool output. You cannot propose or apply changes in this m
 READ_TOOLS = ["get_document_info", "read_section", "read_element", "search_document", "get_table",
               "sum_table_column"]
 FORM_READ = ["inspect_form", "validate_form_fields"]
+CROSS_READ = ["list_documents", "read_element_x", "read_section_x", "search_document_collection"]
 VISUAL_READ = ["list_images", "get_ocr_confidence", "ask_about_image"]
 DATASET_READ = ["audit_dataset", "inspect_dataset", "inspect_column", "detect_missing_values", "detect_duplicates",
                 "detect_outliers", "validate_column", "detect_inconsistent_values", "query_dataset",
@@ -78,6 +79,7 @@ class AgentSpec:
     limits: AgentLimits = field(default_factory=AgentLimits)
     output_schema: type[BaseModel] | None = AgentReport
     dimensions: list[str] = field(default_factory=list)  # quality dimensions this agent covers
+    min_documents: int = 1  # agents needing several documents (cross-document comparison)
 
     def catalog_entry(self) -> dict:
         return {"agent": self.name, "description": self.description, "families": self.families,
@@ -199,6 +201,31 @@ output contract.
     dimensions=["accuracy", "clarity"],
     limits=AgentLimits(max_iterations=16, max_seconds=300))
 
+AGENT_REGISTRY["cross_document"] = AgentSpec(
+    name="cross_document",
+    description="Cross-Document Consistency Agent: compares several documents (e.g. a report and its budget "
+                "spreadsheet): contradicting numbers/dates/names, unsupported claims, broken references; "
+                "proposes corrections in either document. Needs 2+ documents.",
+    families=["textual", "structured_data", "forms", "visual"],
+    capabilities=["compare", "find_contradictions", "verify_references", "consistency"],
+    min_documents=2,
+    tools=[*CROSS_READ, "compare_extracted_facts", "verify_cross_document_references", "report_cross_finding",
+           "propose_replace_in_document", "propose_cells_in_document"],
+    skill_categories={"shared"},
+    system_prompt=f"""You are the Cross-Document Consistency Agent of DocAgent. You compare SEVERAL documents of the
+same case (e.g. an activity report and its budget spreadsheet) and find what does not agree.
+Workflow: list_documents; call compare_extracted_facts for each pair ONCE (deterministic: it already matches
+labelled amounts/counts/dates and returns both source elements); verify the most important conflicts by
+reading both elements (read_element_x); check references with verify_cross_document_references. In ONE step
+record each real conflict with report_cross_finding (evidence from BOTH documents: document_id, element_id,
+verbatim quote). Then propose corrections with propose_replace_in_document / propose_cells_in_document ONLY
+when the correct value is supported by the other document or by the document's own arithmetic; otherwise
+report the conflict and let a human decide which source is right. Never decide silently which document is
+right. Label-based matches can be false: discard pairs that are about different things. Finish with the output contract.
+{COMMON_RULES}""",
+    dimensions=["consistency", "accuracy"],
+    limits=AgentLimits(max_iterations=18, max_seconds=300))
+
 AGENT_REGISTRY["structured_data"] = AgentSpec(
     name="structured_data",
     description="Audits and cleans tabular datasets (CSV/TSV/XLSX): schema, missing values, duplicates, "
@@ -226,7 +253,8 @@ DIRECT_SPEC = AgentSpec(
 REVIEWER_SPEC = AgentSpec(
     name="reviewer", description="Independent Review Agent (different provider from the authors).",
     families=["textual", "structured_data", "forms", "visual"], capabilities=["review"],
-    tools=READ_TOOLS + ["get_rows"], skill_categories=set(), model_role="verification",
+    tools=READ_TOOLS + ["get_rows", "list_documents", "read_element_x", "read_section_x"], skill_categories=set(),
+    model_role="verification",
     output_schema=None, limits=AgentLimits(max_iterations=14, max_seconds=240),
     system_prompt=f"""You are the Independent Review Agent of DocAgent. You did NOT write the findings and
 proposals you are given; another agent did, on a different model. Be skeptical and precise.
@@ -241,6 +269,6 @@ output contract, one verdict per item id given.
 {COMMON_RULES}""")
 
 
-def eligible_agents(families: list[str]) -> list[AgentSpec]:
+def eligible_agents(families: list[str], n_docs: int = 1) -> list[AgentSpec]:
     fams = set(families)
-    return [a for a in AGENT_REGISTRY.values() if fams & set(a.families)]
+    return [a for a in AGENT_REGISTRY.values() if fams & set(a.families) and n_docs >= a.min_documents]

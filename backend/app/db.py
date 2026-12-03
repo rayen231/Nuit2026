@@ -181,6 +181,7 @@ CREATE TABLE IF NOT EXISTS document_facts (
   label TEXT NOT NULL,
   source_element_id TEXT NOT NULL,
   context TEXT,
+  metadata TEXT NOT NULL DEFAULT '{}',
   UNIQUE(document_id, version, source_element_id, label, normalized_value)
 );
 CREATE TABLE IF NOT EXISTS chat_messages (

@@ -22,13 +22,14 @@ class TaskIn(BaseModel):
     document_id: str
     message: str
     attachment_ids: list[str] = []
+    document_ids: list[str] = []  # extra documents for cross-document tasks
 
 
 @router.post("/tasks", status_code=202)
 async def create_task(body: TaskIn, idempotency_key: Annotated[str | None, Header()] = None) -> dict:
     try:
         return service.create_chat_task(body.document_id, body.message, idempotency_key,
-                                        attachment_ids=body.attachment_ids)
+                                        attachment_ids=body.attachment_ids, document_ids=body.document_ids)
     except docs.NotFound as exc:
         raise HTTPException(404, "Document not found") from exc
     except service.TaskError as exc:
@@ -164,3 +165,15 @@ def quality_report(doc_id: str) -> dict:
         return quality.quality_report(doc_id)
     except docs.NotFound as exc:
         raise HTTPException(404, "Document not found") from exc
+
+
+@router.get("/documents/{doc_id}/facts")
+def document_facts(doc_id: str, version: int | None = None) -> list[dict]:
+    """Deterministically extracted facts (amounts, counts, dates) with source elements."""
+    from app.facts import service as facts_service
+    try:
+        number, canon = docs.load_version(doc_id, version)
+    except docs.NotFound as exc:
+        raise HTTPException(404, "Document or version not found") from exc
+    facts_service.get_facts(doc_id, number, canon)
+    return facts_service.list_facts(doc_id, number)
