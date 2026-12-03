@@ -2,6 +2,18 @@ import { useEffect, useState } from "react";
 import { api, type Doc, type Structure } from "../api";
 import { Badge } from "./ui";
 
+function DocTable({ rows }: { rows: string[][] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, 41);
+  return (
+    <>
+      <table className="doctable"><tbody>{shown.map((r, i) => (
+        <tr key={i}>{i === 0 ? <th>#</th> : <td className="muted">{i}</td>}{r.map((c, j) => i === 0 ? <th key={j}>{c}</th> : <td key={j}>{c}</td>)}</tr>))}</tbody></table>
+      {rows.length > 41 && <button className="ghost" onClick={() => setAll(!all)}>{all ? "Réduire" : `Afficher les ${rows.length - 1} lignes`}</button>}
+    </>
+  );
+}
+
 export function DocumentView({ doc, version, onVersion, refreshKey }: { doc: Doc; version: number | null; onVersion: (v: number | null) => void; refreshKey: number }) {
   const [s, setS] = useState<Structure | null>(null);
   const [versions, setVersions] = useState<number[]>([]);
@@ -30,7 +42,7 @@ export function DocumentView({ doc, version, onVersion, refreshKey }: { doc: Doc
             if (e.type === "heading") return <div key={e.id} id={`el-${e.id}`} className={`el h h${e.level} ${hit ? "hit" : ""}`}>{meta}<div>{e.content}</div></div>;
             if (e.type === "table") return (
               <div key={e.id} id={`el-${e.id}`} className={`el ${hit ? "hit" : ""}`}>{meta}
-                <table className="doctable"><tbody>{(e.data.rows ?? []).map((r, i) => <tr key={i}>{r.map((c, j) => i === 0 ? <th key={j}>{c}</th> : <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>);
+                <DocTable rows={e.data.rows ?? []} /></div>);
             return <div key={e.id} id={`el-${e.id}`} className={`el ${e.type} ${hit ? "hit" : ""}`}>{meta}<p>{e.type === "list_item" ? "• " : ""}{e.content}</p></div>;
           })}
         </div>

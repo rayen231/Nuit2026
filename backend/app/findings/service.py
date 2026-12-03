@@ -50,6 +50,12 @@ class FindingError(ValueError):
     pass
 
 
+def element_text(el) -> str:
+    """Full searchable text of an element (tables: every cell, not just the preview)."""
+    rows = el.data.get("rows") if el.type == "table" else None
+    return "\n".join(" | ".join(r) for r in rows) if rows else el.content
+
+
 def _fold(s: str) -> str:
     s = unicodedata.normalize("NFKC", s).replace(" ", " ").replace(" ", " ")
     return re.sub(r"\s+", " ", s).strip().casefold()
@@ -62,7 +68,7 @@ def verify_evidence(canon: CanonicalDocument, evidence: list[EvidenceIn]) -> lis
         el = canon.by_id(ev.element_id)
         if el is None:
             raise FindingError(f"Evidence element '{ev.element_id}' does not exist in this document")
-        if _fold(ev.quote) not in _fold(el.content):
+        if _fold(ev.quote) not in _fold(element_text(el)):
             raise FindingError(
                 f"Quote not found verbatim in {ev.element_id}. Copy the exact text from the "
                 f"document (element content starts: '{el.content[:80]}')")

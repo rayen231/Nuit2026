@@ -232,6 +232,35 @@ def _mark_failed(ids: list[str], message: str) -> None:
                      {"error": message})
 
 
+def _check_conflicts(selections: dict, ids: list[str]) -> None:
+    """Two proposals in one batch must not touch the same thing (text, cell, row)."""
+    seen: set[tuple] = set()
+    deleted_rows: set[tuple] = set()
+    changed_rows: set[tuple] = set()
+
+    def claim(key: tuple) -> None:
+        if key in seen:
+            raise ProposalError(409, "conflicting_targets", "Two proposals touch the same element")
+        seen.add(key)
+
+    for pid in ids:
+        r, _, alt = selections[pid]
+        target, content, op = json.loads(r["target"]), json.loads(alt["content"]), r["operation"]
+        eid = target.get("element_id") or target.get("after_element_id") or target.get("key")
+        if op == "change_cells":
+            for ch in content["changes"]:
+                claim((eid, "cell", ch["row"], ch["col"]))
+                changed_rows.add((eid, ch["row"]))
+        elif op == "delete_rows":
+            for row in content["rows"]:
+                claim((eid, "row", row))
+                deleted_rows.add((eid, row))
+        else:
+            claim((eid, "element"))
+    if deleted_rows & changed_rows:
+        raise ProposalError(409, "conflicting_targets", "A proposal edits a row another one deletes")
+
+
 def _apply_tx(ids, rebase, user, scope, idem_key, fingerprint) -> dict:
     with db.write() as conn:
         rows = [conn.execute("SELECT * FROM proposals WHERE id=?", (pid,)).fetchone() for pid in ids]
@@ -264,11 +293,10 @@ def _apply_tx(ids, rebase, user, scope, idem_key, fingerprint) -> dict:
                     f"{r['id']} was made on v{r['base_version']} but the document is at v{current}")
             selections[r["id"]] = (r, appr, alt)
 
-        targets = [json.loads(r["target"]).get("element_id") or json.loads(r["target"]).get(
-            "after_element_id") for r in rows]
-        keyed = [t for t in targets if t]
-        if len(keyed) != len(set(keyed)):
-            raise ProposalError(409, "conflicting_targets", "Two proposals touch the same element")
+        _check_conflicts(selections, ids)
+        # cell edits use base-version row numbers: apply them before any row deletion
+        order = {"change_cells": 0, "delete_rows": 2}
+        ids = sorted(ids, key=lambda i: order.get(selections[i][0]["operation"], 1))
 
         _, canon = docs.load_version(doc_id, current)
         for pid in ids:

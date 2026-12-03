@@ -4,7 +4,7 @@ import { Badge, DiffText, StatusBadge } from "./ui";
 
 const OP_LABEL: Record<string, string> = {
   replace_paragraph: "Remplacer un paragraphe", insert_section: "Insérer une section", delete_section: "Supprimer",
-  change_cells: "Modifier des cellules", set_form_field: "Modifier un champ", set_metadata: "Modifier les métadonnées",
+  change_cells: "Modifier des cellules", delete_rows: "Supprimer des lignes", set_form_field: "Modifier un champ", set_metadata: "Modifier les métadonnées",
 };
 const FACT_LABEL: Record<string, string> = { passed: "faits préservés", flagged: "faits à vérifier", not_applicable: "n/a", failed: "échec" };
 
@@ -30,6 +30,13 @@ function Preview({ p, alt }: { p: Proposal; alt: Alternative }) {
   }
   if (p.operation === "delete_section") {
     return <div className="deleteprev"><div className="coltitle">Sera supprimé (action destructive)</div><p><del>{String(p.original ?? "")}</del></p></div>;
+  }
+  if (p.operation === "delete_rows") {
+    const rows = (alt.original as { row: number; values: string[] }[] | null) ?? [];
+    return (
+      <div className="deleteprev"><div className="coltitle">Lignes qui seront supprimées (action destructive)</div>
+        <table className="cells"><tbody>{rows.map((r) => <tr key={r.row}><td>ligne {r.row}</td>{r.values.map((v, i) => <td key={i}><del>{v}</del></td>)}</tr>)}</tbody></table></div>
+    );
   }
   if (p.operation === "change_cells") {
     const changes = (c.changes as { row: number; col: number; value: string }[] | undefined) ?? [];
@@ -59,7 +66,7 @@ export function ProposalCard({ p, chosen, onChoose, checked, onCheck, actions, c
   const [confirm, setConfirm] = useState(false);
   const alt = p.alternatives.find((a) => a.id === chosen) ?? p.alternatives[0];
   const pending = p.status === "pending_review";
-  const destructive = p.operation === "delete_section";
+  const destructive = p.operation === "delete_section" || p.operation === "delete_rows";
   const run = async (name: string, fn: () => Promise<void>) => { setBusy(name); try { await fn(); } finally { setBusy(null); } };
 
   return (

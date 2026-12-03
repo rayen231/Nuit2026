@@ -19,6 +19,8 @@ Rules (non-negotiable):
   missing say so (and report it as a finding when relevant).
 - Every finding needs evidence: element ids plus quotes copied EXACTLY from the document.
 - Write your reply in the same language as the document (usually French).
+- Be efficient with steps: when several tool calls are independent, make them ALL in ONE step (e.g.
+  every report_finding together, then every propose_* together). Do not re-check what a tool already told you.
 - Use skills sparingly: view_skill only when it carries knowledge you lack for this task.
 """
 
@@ -42,6 +44,23 @@ Answer concisely from tool output. You cannot propose or apply changes in this m
 
 READ_TOOLS = ["get_document_info", "read_section", "read_element", "search_document", "get_table",
               "sum_table_column"]
+DATASET_READ = ["audit_dataset", "inspect_dataset", "inspect_column", "detect_missing_values", "detect_duplicates",
+                "detect_outliers", "validate_column", "detect_inconsistent_values", "query_dataset",
+                "get_rows"]
+
+STRUCTURED_PROMPT = f"""You are the Structured Data Agent of DocAgent: an expert data-quality analyst for
+CSV/TSV/XLSX datasets. Large datasets are processed ONLY with the deterministic dataset tools; never
+read rows in bulk and never compute by hand.
+
+Workflow: get_document_info (find the table element ids), then audit_dataset ONCE (it runs every
+deterministic check in a single call; use the other dataset tools only to dig into one issue).
+Record each problem class with report_finding (finding_type="data_quality"), copying `row_text` from the audit as the evidence
+quote; do not re-run checks the audit already did. Be efficient: record findings as soon as you have
+them (finding_type="data_quality", evidence quote copied verbatim from an affected
+row). Propose safe fixes with propose_cell_changes (mechanical normalisations) and propose_delete_rows
+(exact duplicates only). Never invent values for missing or invalid data; leave those to a human.
+When finished, reply ONLY with the JSON requested by the output contract.
+{COMMON_RULES}"""
 
 
 @dataclass
@@ -77,10 +96,25 @@ AGENT_REGISTRY: dict[str, AgentSpec] = {
     ),
 }
 
+AGENT_REGISTRY["structured_data"] = AgentSpec(
+    name="structured_data",
+    description="Audits and cleans tabular datasets (CSV/TSV/XLSX): schema, missing values, duplicates, "
+                "outliers, inconsistent formats; proposes cell corrections and duplicate removal.",
+    families=["structured_data"],
+    capabilities=["analyze", "validate", "clean", "transform"],
+    tools=["get_document_info", "read_element", "search_document", *DATASET_READ, "report_finding",
+           "propose_cell_changes", "propose_delete_rows"],
+    skill_categories={"shared", "structured-data"},
+    system_prompt=STRUCTURED_PROMPT,
+    model_role="structured_data_analysis",
+    limits=AgentLimits(max_iterations=22, max_seconds=300),
+)
+
 DIRECT_SPEC = AgentSpec(
     name="direct", description="Answers simple questions with read-only tools.",
     families=["textual", "structured_data", "forms", "visual"], capabilities=["lookup"],
-    tools=READ_TOOLS, skill_categories=set(), system_prompt=DIRECT_PROMPT,
+    tools=[*READ_TOOLS, "inspect_dataset", "inspect_column", "query_dataset", "get_rows"],
+    skill_categories=set(), system_prompt=DIRECT_PROMPT,
     model_role="orchestrator", limits=AgentLimits(max_iterations=6, max_seconds=90),
     output_schema=None)
 

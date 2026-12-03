@@ -58,7 +58,7 @@ export function Review({ doc, refreshKey, onChanged }: { doc: Doc; refreshKey: n
   const selected = pending.filter((p) => checked.has(p.id));
 
   const acceptSelected = wrap(async () => {
-    for (const p of selected) await api.approve(p.id, altOf(p)!, p.operation === "delete_section");
+    for (const p of selected) await api.approve(p.id, altOf(p)!, p.operation === "delete_section" || p.operation === "delete_rows");
     const ids = [...approved.map((p) => p.id), ...selected.map((p) => p.id)];
     const r = await api.apply(doc.id, ids);
     setChecked(new Set()); setNotice(`Version ${r.version} créée avec ${r.applied.length} modification(s).`);

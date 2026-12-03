@@ -57,22 +57,26 @@ def _js(v: Any) -> str:
     return json.dumps(v, ensure_ascii=False)
 
 
+def guarded(ctx: ToolContext, fn: Callable[[], dict]) -> str:
+    """Circuit breaker: after 3 consecutive failed propose/report calls, hard stop."""
+    if ctx.consecutive_failures >= CIRCUIT_LIMIT:
+        return ("STOP: too many consecutive invalid proposal/finding calls. Do not call these "
+                "tools again; summarise what you found and finish.")
+    try:
+        out = fn()
+        ctx.consecutive_failures = 0
+        return _js(out)
+    except Exception as exc:  # noqa: BLE001 - surfaced to the model as a recoverable error
+        ctx.consecutive_failures += 1
+        tail = " (repeat failures will stop this tool)" if ctx.consecutive_failures == CIRCUIT_LIMIT - 1 else ""
+        return f"Error: {getattr(exc, 'message', None) or exc}{tail}"
+
+
 def build_document_tools(ctx: ToolContext) -> dict[str, BaseTool]:
     canon = ctx.canon
 
-    def guarded(fn: Callable[[], dict]) -> str:
-        """Circuit breaker: after 3 consecutive failed propose/report calls, hard stop."""
-        if ctx.consecutive_failures >= CIRCUIT_LIMIT:
-            return ("STOP: too many consecutive invalid proposal/finding calls. Do not call these "
-                    "tools again; summarise what you found and finish.")
-        try:
-            out = fn()
-            ctx.consecutive_failures = 0
-            return _js(out)
-        except Exception as exc:  # noqa: BLE001 - surfaced to the model as a recoverable error
-            ctx.consecutive_failures += 1
-            tail = " (repeat failures will stop this tool)" if ctx.consecutive_failures == CIRCUIT_LIMIT - 1 else ""
-            return f"Error: {getattr(exc, 'message', None) or exc}{tail}"
+    def guarded_(fn: Callable[[], dict]) -> str:
+        return guarded(ctx, fn)
 
     @tool
     def get_document_info() -> str:
@@ -163,7 +167,9 @@ def build_document_tools(ctx: ToolContext) -> dict[str, BaseTool]:
     @tool
     def report_finding(finding_type: str, severity: str, description: str,
                        evidence: list[Evidence], confidence: float | None = None) -> str:
-        """Record an evidence-backed finding. Every evidence quote must be copied verbatim."""
+        """Record an evidence-backed finding. Every evidence quote must be copied verbatim.
+        finding_type: contradiction|missing_info|clarity|language|structure|data_quality|completeness|
+        unsupported_claim|prompt_injection|other. severity: low|medium|high."""
         def go() -> dict:
             f = ctx.create_finding({
                 "finding_type": finding_type, "severity": severity, "description": description,
@@ -171,7 +177,7 @@ def build_document_tools(ctx: ToolContext) -> dict[str, BaseTool]:
             ctx.say("finding_created", finding_id=f["id"], finding_type=f["finding_type"],
                     severity=f["severity"], description=f["description"])
             return {"finding_id": f["id"], "status": "recorded"}
-        return guarded(go)
+        return guarded_(go)
 
     def _propose(op: str, target: dict, alts: list[Any], rationale: str,
                  evidence: list[Evidence] | None, confidence: float | None = None) -> dict:
@@ -194,21 +200,21 @@ def build_document_tools(ctx: ToolContext) -> dict[str, BaseTool]:
                                   evidence: list[Evidence] | None = None) -> str:
         """Propose 2-3 alternative replacement texts for a paragraph/heading/list item.
         You never change the document; a human reviews the proposal."""
-        return guarded(lambda: _propose("replace_paragraph", {"element_id": element_id},
+        return guarded_(lambda: _propose("replace_paragraph", {"element_id": element_id},
                                         alternatives, rationale, evidence))
 
     @tool
     def propose_insert_section(heading: str, paragraphs: list[str], rationale: str,
                                after_element_id: str | None = None, level: int = 2) -> str:
         """Propose inserting a new section (heading + paragraphs) after an element/section."""
-        return guarded(lambda: _propose(
+        return guarded_(lambda: _propose(
             "insert_section", {"after_element_id": after_element_id},
             [{"heading": heading, "level": level, "paragraphs": paragraphs}], rationale, None))
 
     @tool
     def propose_delete_section(element_id: str, rationale: str) -> str:
         """Propose deleting an element, or a whole section when given a heading id."""
-        return guarded(lambda: _propose("delete_section", {"element_id": element_id}, [{}],
+        return guarded_(lambda: _propose("delete_section", {"element_id": element_id}, [{}],
                                         rationale, None))
 
     tools = [get_document_info, read_section, read_element, search_document, get_table,

@@ -38,5 +38,6 @@ apply (creates a new version), and export from **Historique**. Nothing changes w
 cd backend && uv run pytest -q && uv run ruff check .
 cd backend && uv run python scripts/ping_model.py [role]   # real model call
 cd backend && uv run python scripts/live_agent_check.py     # real tool-calling agent on each provider
+cd backend && uv run python scripts/live_task_check.py beneficiaires_sales.csv -m "Audite ce fichier"   # full live run (temp server)
 cd backend && uv run python scripts/ping_model.py --force-fallback   # test Groq fallback
 ```
