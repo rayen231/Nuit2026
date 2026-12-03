@@ -1,12 +1,23 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import db
+from app.api import documents
 from app.config import get_settings
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="DocAgent")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        db.init_db()
+        yield
+
+    app = FastAPI(title="DocAgent", lifespan=lifespan)
+    app.include_router(documents.router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

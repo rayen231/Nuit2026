@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     models_config_path: Path = ROOT / "models.yaml"
     data_dir: Path = ROOT / "data"
     max_concurrent_llm_calls: int = 3
+    max_upload_bytes: int = 20 * 1024 * 1024
     cors_origins: list[str] = ["http://localhost:5173"]
 
 
