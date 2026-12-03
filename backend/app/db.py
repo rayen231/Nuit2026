@@ -87,6 +87,17 @@ CREATE TABLE IF NOT EXISTS applied_changes (
   operation_result TEXT NOT NULL,
   applied_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS exports (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL REFERENCES documents(id),
+  source_version INTEGER NOT NULL,
+  format TEXT NOT NULL,
+  storage_key TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS idempotency (
   scope TEXT NOT NULL,
   key TEXT NOT NULL,

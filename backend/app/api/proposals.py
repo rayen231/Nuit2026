@@ -4,6 +4,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
 
 from app.documents import service as docs
+from app.proposals import regenerate as regen
 from app.proposals import service
 from app.proposals.models import ProposalCreate
 from app.proposals.service import ProposalError
@@ -109,3 +110,15 @@ def audit(doc_id: str) -> list[dict]:
         return service.list_audit(doc_id)
     except docs.NotFound as exc:
         raise HTTPException(404, "Document not found") from exc
+
+
+class RegenerateIn(BaseModel):
+    instruction: str = ""
+
+
+@router.post("/proposals/{pid}/regenerate")
+async def regenerate(pid: str, body: RegenerateIn) -> dict:
+    try:
+        return await regen.regenerate(pid, body.instruction)
+    except ProposalError as exc:
+        raise _err(exc) from exc

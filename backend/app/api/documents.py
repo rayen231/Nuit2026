@@ -1,9 +1,12 @@
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from app.config import get_settings
 from app.documents import service
+from app.exports import service as exports
 from document_engine.detect import UnsupportedFile
 from document_engine.pipeline import NotYetSupported
 
@@ -58,3 +61,57 @@ def structure(doc_id: str, version: int | None = None) -> dict:
         ],
         "elements": canon.elements,
     }
+
+
+@router.get("/{doc_id}/versions/{version}")
+def version_detail(doc_id: str, version: int) -> dict:
+    try:
+        number, canon = service.load_version(doc_id, version)
+        meta = next(v for v in service.list_versions(doc_id) if v["version_number"] == number)
+    except (service.NotFound, StopIteration) as exc:
+        raise HTTPException(404, "Document or version not found") from exc
+    return {**meta, "info": canon.info, "elements": canon.elements}
+
+
+class ExportIn(BaseModel):
+    format: str = "md"
+    version: int | None = None
+
+
+@router.post("/{doc_id}/exports", status_code=201)
+def create_export(doc_id: str, body: ExportIn) -> dict:
+    try:
+        return exports.create_export(doc_id, body.format, body.version)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Document or version not found") from exc
+    except exports.ExportError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/{doc_id}/exports")
+def list_exports(doc_id: str) -> list[dict]:
+    try:
+        return exports.list_exports(doc_id)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Document not found") from exc
+
+
+export_router = APIRouter(tags=["exports"])
+
+
+@export_router.get("/exports/{eid}")
+def get_export(eid: str) -> dict:
+    try:
+        return exports.get_export(eid)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Export not found") from exc
+
+
+@export_router.get("/exports/{eid}/download")
+def download(eid: str) -> FileResponse:
+    try:
+        e = exports.get_export(eid)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Export not found") from exc
+    return FileResponse(get_settings().data_dir / e["storage_key"], filename=e["filename"],
+                        media_type=exports.FORMATS[e["format"]])

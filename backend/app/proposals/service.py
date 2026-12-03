@@ -312,3 +312,27 @@ def _apply_tx(ids, rebase, user, scope, idem_key, fingerprint) -> dict:
 
 def load_canon(doc_id: str, version: int | None = None) -> CanonicalDocument:
     return docs.load_version(doc_id, version)[1]
+
+
+def add_alternatives(pid: str, items: list[dict], user: str = DEFAULT_USER) -> dict:
+    """Append alternatives to a pending proposal (text operations). Validated like new ones."""
+    p = get_proposal(pid)
+    if p["status"] != "pending_review":
+        raise ProposalError(409, "bad_status", f"Proposal is {p['status']}, not pending_review")
+    op = Operation(p["operation"])
+    if op != Operation.replace_paragraph:
+        raise ProposalError(422, "unsupported", "Only text replacements can be regenerated")
+    n = len(p["alternatives"])
+    with db.write() as conn:
+        for i, it in enumerate(items, n + 1):
+            content = parse_content(op, it["text"]).model_dump()
+            status, issues = fact_preservation(str(p["original"]), content["text"])
+            conn.execute(
+                "INSERT INTO proposal_alternatives (proposal_id, id, content, original, explanation,"
+                " validation) VALUES (?,?,?,?,?,?)",
+                (pid, f"ALT-{i:03d}", _j(content), _j(p["original"]), it.get("explanation", ""),
+                 _j({"schema_valid": True, "fact_preservation": status, "issues": issues})))
+        conn.execute("UPDATE proposals SET updated_at=? WHERE id=?", (_now(), pid))
+        db.audit(conn, "agent", "regenerate", "alternatives_added", "proposal", pid,
+                 p["document_id"], {"count": len(items)})
+    return get_proposal(pid)
