@@ -5,6 +5,7 @@ Multi-agent document intelligence showcase. Full plan and decisions: [docs/PLAN.
 ## Workflow rules
 - Work stage by stage as defined in docs/PLAN.md.
 - Each stage is multiple small commits. Push at the end of each stage, then ask the user to verify and **wait for their go-ahead before starting the next stage**.
+- **Never add any Claude/AI attribution to commits or PRs** (no Co-Authored-By trailer, no "Generated with" line). Plain commit messages only.
 - Commit/push only to the user's configured remote; do not create or change remotes.
 
 ## Stack
