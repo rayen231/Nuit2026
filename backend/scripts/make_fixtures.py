@@ -102,9 +102,66 @@ def make_pdf() -> bytes:
     return doc.tobytes()
 
 
+def make_dirty_csv() -> str:
+    """Beneficiaries dataset (';' delimiter) with PLANTED data-quality problems.
+
+    Planted: exact duplicate row (id 7 twice), same person twice with different id (Marie Dupont),
+    missing emails, invalid emails, mixed date formats, impossible age (250) and negative age,
+    negative donation, city case/whitespace variants, outlier donation (48000).
+    """
+    header = "id;nom;email;date_inscription;age;ville;montant_don"
+    rows = [
+        "1;Marie Dupont;marie.dupont@example.fr;2024-03-12;34;Lyon;50",
+        "2;Jean Martin;jean.martin@example.fr;2024-03-15;45;Paris;30",
+        "3;Sophie Bernard;sophie.bernard@example.fr;12/04/2024;29;Lyon;20",
+        "4;Karim Benali;karim.benali@example.fr;2024-04-20;52;Marseille;100",
+        "5;Claire Petit;;2024-05-02;38;Paris;25",
+        "6;Lucas Moreau;lucas.moreau@example;2024-05-09;41;Lille;40",
+        "7;Emma Leroy;emma.leroy@example.fr;2024-05-11;27;Nantes;15",
+        "7;Emma Leroy;emma.leroy@example.fr;2024-05-11;27;Nantes;15",
+        "8;Hugo Roux;hugo.roux@example.fr;15/05/2024;250;Lyon;35",
+        "9;Léa Fournier;lea.fournier@example.fr;2024-05-21;31;lyon;60",
+        "10;Nathan Girard;nathan.girard@example.fr;2024-06-01;36;PARIS ;45",
+        "11;Chloé Lambert;;2024-06-03;44;Marseille;20",
+        "12;Maxime Bonnet;maxime.bonnet@example.fr;2024-06-10;-5;Lille;10",
+        "13;Inès Faure;ines.faure@example.fr;2024-06-14;33;Nantes;-30",
+        "14;Marie Dupont;marie.dupont@example.fr;2024-06-18;34;Lyon;50",
+        "15;Thomas Andre;thomas.andre@example.fr;2024-06-21;48;Paris;48000",
+        "16;Camille Mercier;camille.mercier@example.fr;2024-07-02;39;Lille;55",
+        "17;Julien Blanc;julien.blanc@example.fr;2024-07-05;42;Marseille;25",
+        "18;Laura Garnier;laura.garnier@example.fr;07/07/2024;30;Nantes;35",
+        "19;Antoine Chevalier;antoine.chevalier@example.fr;2024-07-12;37;Paris;40",
+        "20;Sarah Lopez;sarah.lopez@example.fr;2024-07-19;28;Lyon;30",
+    ]
+    return "\n".join([header, *rows]) + "\n"
+
+
+def make_budget_xlsx() -> bytes:
+    """Budget workbook for the cross-document stage: totals DISAGREE with the report (planted)."""
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Budget"
+    ws.append(["Poste", "Montant (euros)"])
+    for row in [("Matériel", 13500), ("Salaires", 31200), ("Communication", 10500)]:
+        ws.append(list(row))
+    ws.append(["Total", 55200])
+    ws2 = wb.create_sheet("Participants")
+    ws2.append(["Atelier", "Participants"])
+    for row in [("Jardinage", 70), ("Compostage", 65)]:
+        ws2.append(list(row))
+    ws2.append(["Total", 135])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     (OUT / "rapport_projet.md").write_text(make_md(), encoding="utf-8")
     (OUT / "rapport_projet.docx").write_bytes(make_docx())
     (OUT / "rapport_projet.pdf").write_bytes(make_pdf())
+    (OUT / "beneficiaires_sales.csv").write_text(make_dirty_csv(), encoding="utf-8")
+    (OUT / "budget_projet.xlsx").write_bytes(make_budget_xlsx())
     print("fixtures written to", OUT)

@@ -122,3 +122,12 @@ def section_span(elements: list[Element], index: int) -> int:
     while j < len(elements) and not (elements[j].type == "heading" and (elements[j].level or 1) <= lvl):
         j += 1
     return j
+
+
+def table_preview(rows: list[list[str]], max_rows: int = 12) -> str:
+    """Flat text for a table element; big datasets are summarised (full data lives in data.rows)."""
+    shown = rows[:max_rows]
+    text = "\n".join(" | ".join(r) for r in shown)
+    if len(rows) > max_rows:
+        text += f"\n... ({len(rows)} rows in total, {len(rows) - max_rows} not shown)"
+    return text

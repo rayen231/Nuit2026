@@ -10,11 +10,12 @@ class Operation(StrEnum):
     insert_section = "insert_section"
     delete_section = "delete_section"
     change_cells = "change_cells"
+    delete_rows = "delete_rows"
     set_form_field = "set_form_field"
     set_metadata = "set_metadata"
 
 
-DESTRUCTIVE = {Operation.delete_section}
+DESTRUCTIVE = {Operation.delete_section, Operation.delete_rows}
 
 PROPOSAL_STATUSES = (
     "draft", "pending_review", "approved", "rejected", "cancelled", "expired",
@@ -61,6 +62,10 @@ class CellsContent(BaseModel):
     changes: list[CellChange] = Field(min_length=1)
 
 
+class RowsContent(BaseModel):
+    rows: list[int] = Field(min_length=1)  # row indexes (row 0 = header, cannot be deleted)
+
+
 class NoContent(BaseModel):
     """delete_section carries no replacement content."""
 
@@ -70,6 +75,7 @@ REGISTRY: dict[Operation, tuple[type[BaseModel], type[BaseModel]]] = {
     Operation.insert_section: (InsertTarget, SectionContent),
     Operation.delete_section: (ElementTarget, NoContent),
     Operation.change_cells: (ElementTarget, CellsContent),
+    Operation.delete_rows: (ElementTarget, RowsContent),
     Operation.set_form_field: (FieldTarget, TextContent),
     Operation.set_metadata: (MetadataTarget, TextContent),
 }

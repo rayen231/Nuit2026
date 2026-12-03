@@ -1,12 +1,19 @@
 """Upload -> validation -> detection -> extraction -> canonical document."""
+import re
+
 from document_engine.canonical import CanonicalDocument, DocumentInfo
 from document_engine.detect import Detection, UnsupportedFile, detect
 from document_engine.extractors.docx import extract_docx
 from document_engine.extractors.pdf import extract_pdf
+from document_engine.extractors.tabular import extract_csv, extract_xlsx
 from document_engine.extractors.text import extract_text
 from document_engine.language import detect_language
 
-EXTRACTABLE = {"pdf", "docx", "txt", "markdown"}  # grows as stages land
+EXTRACTABLE = {"pdf", "docx", "txt", "markdown", "csv", "tsv", "xlsx"}  # grows as stages land
+
+
+def _stem(filename: str) -> str:
+    return re.sub(r"\.[^.]+$", "", filename.rsplit("/", 1)[-1]) or "dataset"
 
 
 class NotYetSupported(UnsupportedFile):
@@ -24,11 +31,15 @@ def process(filename: str, raw: bytes, max_bytes: int | None = None) -> tuple[De
         elements, title, page_count = extract_pdf(raw)
     elif det.format == "docx":
         elements, title = extract_docx(raw)
+    elif det.format in ("csv", "tsv"):
+        elements, title = extract_csv(raw, "\t" if det.format == "tsv" else None, _stem(filename))
+    elif det.format == "xlsx":
+        elements, title = extract_xlsx(raw, _stem(filename))
     else:
         elements, title = extract_text(raw, markdown=det.format == "markdown")
     if not elements:
         raise UnsupportedFile("No readable text found in the document")
-    text = "\n".join(e.content for e in elements if e.type != "table")
+    text = "\n".join(e.content for e in elements if e.type != "table") if det.primary_family != "structured_data" else ""
     info = DocumentInfo(
         title=title,
         language=detect_language(text),

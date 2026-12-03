@@ -77,3 +77,14 @@ def test_set_metadata():
     d = doc()
     new = apply_operation(d, "set_metadata", {"key": "title"}, "Titre", "Nouveau titre")
     assert new.info.title == "Nouveau titre" and d.info.title == "Titre"
+
+
+def test_delete_rows_keeps_header_and_requires_valid_rows():
+    d = doc()
+    content = {"rows": [1]}
+    original = orig(d, "delete_rows", {"element_id": "e0005"}, content)
+    assert original == [{"row": 1, "values": ["1", "2"]}]
+    new = apply_operation(d, "delete_rows", {"element_id": "e0005"}, original, content)
+    assert new.by_id("e0005").data["rows"] == [["A", "B"]] and len(d.by_id("e0005").data["rows"]) == 2
+    with pytest.raises(PatchError):
+        orig(d, "delete_rows", {"element_id": "e0005"}, {"rows": [0]})  # header cannot be deleted
