@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
-from app.api import documents
+from app.api import documents, proposals
 from app.config import get_settings
 
 
@@ -18,6 +18,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="DocAgent", lifespan=lifespan)
     app.include_router(documents.router)
+    app.include_router(proposals.router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
