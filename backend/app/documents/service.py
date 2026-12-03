@@ -10,6 +10,8 @@ from app.config import get_settings
 from document_engine.canonical import CanonicalDocument
 from document_engine.pipeline import process
 
+DEFAULT_USER = "demo-user"
+
 
 class NotFound(LookupError):
     pass
@@ -69,6 +71,8 @@ def create_document(filename: str, raw: bytes) -> dict:
                 "Initial extraction of the uploaded file", "system", now,
             ),
         )
+        db.audit(conn, "user", DEFAULT_USER, "document_uploaded", "document", doc_id, doc_id,
+                 {"name": name, "format": det.format, "families": det.families})
     return get_document(doc_id)
 
 

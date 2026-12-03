@@ -38,6 +38,79 @@ CREATE TABLE IF NOT EXISTS document_versions (
   UNIQUE(document_id, version_number)
 );
 CREATE INDEX IF NOT EXISTS idx_versions_doc ON document_versions(document_id);
+
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL REFERENCES documents(id),
+  base_version INTEGER NOT NULL,
+  task_id TEXT,
+  operation TEXT NOT NULL,
+  target TEXT NOT NULL,
+  original TEXT,
+  rationale TEXT NOT NULL DEFAULT '',
+  evidence TEXT NOT NULL DEFAULT '[]',
+  validation TEXT NOT NULL,
+  status TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'agent',
+  recommended_alternative TEXT,
+  error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proposals_doc ON proposals(document_id, status);
+CREATE TABLE IF NOT EXISTS proposal_alternatives (
+  proposal_id TEXT NOT NULL REFERENCES proposals(id),
+  id TEXT NOT NULL,
+  content TEXT NOT NULL,
+  original TEXT,
+  explanation TEXT NOT NULL DEFAULT '',
+  validation TEXT NOT NULL,
+  PRIMARY KEY (proposal_id, id)
+);
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY,
+  proposal_id TEXT NOT NULL REFERENCES proposals(id),
+  decision TEXT NOT NULL,
+  selected_alternative_id TEXT,
+  user_id TEXT NOT NULL,
+  token TEXT NOT NULL,
+  reason TEXT,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_prop ON approvals(proposal_id);
+CREATE TABLE IF NOT EXISTS applied_changes (
+  id TEXT PRIMARY KEY,
+  proposal_id TEXT NOT NULL REFERENCES proposals(id),
+  document_id TEXT NOT NULL,
+  document_version INTEGER NOT NULL,
+  operation_result TEXT NOT NULL,
+  applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS idempotency (
+  scope TEXT NOT NULL,
+  key TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  response TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (scope, key)
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  actor_type TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  resource_type TEXT NOT NULL,
+  resource_id TEXT NOT NULL,
+  document_id TEXT,
+  metadata TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_audit_doc ON audit_log(document_id, id);
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 """
 
 _write_lock = threading.Lock()
@@ -98,3 +171,17 @@ def write(patience_s: float = 20.0):
                 raise
     finally:
         conn.close()
+
+
+def audit(conn, actor_type: str, actor_id: str, action: str, resource_type: str,
+          resource_id: str, document_id: str | None = None, metadata: dict | None = None) -> None:
+    """Append an audit row inside the caller's transaction."""
+    import json
+    from datetime import UTC, datetime
+
+    conn.execute(
+        "INSERT INTO audit_log (ts, actor_type, actor_id, action, resource_type, resource_id,"
+        " document_id, metadata) VALUES (?,?,?,?,?,?,?,?)",
+        (datetime.now(UTC).isoformat(), actor_type, actor_id, action, resource_type,
+         resource_id, document_id, json.dumps(metadata or {})),
+    )
