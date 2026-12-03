@@ -9,6 +9,7 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel
 
 from app.config import get_settings
+from app.llm.chain import ModelChain, Slot
 
 
 class ModelSpec(BaseModel):
@@ -52,11 +53,28 @@ def build_chain(primary: Runnable, fallback: Runnable | None) -> Runnable:
 
 
 def get_chat_model(role: str, tools: list | None = None) -> Runnable:
-    """Chat model for a logical role: primary with automatic fallback, concurrency-limited.
-
-    Tools are bound to each model before fallbacks are attached.
-    """
+    """Simple chat model for a role (primary + with_fallbacks). Agents use get_model_chain."""
     cfg = load_roles()[role]
     primary = _build(cfg.primary, tools)
     fallback = _build(cfg.fallback, tools) if cfg.fallback else None
-    return limit_concurrency(build_chain(primary, fallback))
+    return build_chain(primary, fallback)
+
+
+def get_model_chain(role: str, tools: list | None = None, emit=None) -> ModelChain:
+    """Agent-grade chain: classified retries, fallback, cooldown, streaming, call-level limit.
+
+    A slot whose provider key is missing is dropped (so Groq-only or Gemini-only still works).
+    """
+    cfg = load_roles()[role]
+    slots: list[Slot] = []
+    errors: list[str] = []
+    for spec in [cfg.primary, cfg.fallback]:
+        if spec is None:
+            continue
+        try:
+            slots.append(Slot(f"{spec.provider}:{spec.model}", _build(spec, tools), _build(spec, None)))
+        except Exception as exc:  # noqa: BLE001 - e.g. missing API key
+            errors.append(f"{spec.provider}:{spec.model}: {exc}")
+    if not slots:
+        raise RuntimeError(f"No usable model for role '{role}': {errors}")
+    return ModelChain(slots, emit=emit)
