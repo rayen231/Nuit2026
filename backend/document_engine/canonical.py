@@ -90,3 +90,35 @@ class ElementBuilder:
         if type == "heading":
             self._section_stack.append(el)
         return el
+
+
+def recompute_structure(elements: list[Element]) -> None:
+    """Re-derive reading order and section parents after elements were inserted or removed.
+
+    IDs are left untouched (stable); only `source.order` and `parent_id` are recomputed.
+    """
+    stack: list[Element] = []
+    for order, el in enumerate(elements):
+        if el.type == "heading":
+            lvl = el.level or 1
+            while stack and (stack[-1].level or 1) >= lvl:
+                stack.pop()
+        el.parent_id = stack[-1].id if stack else None
+        el.source.order = order
+        if el.type == "heading":
+            stack.append(el)
+
+
+def section_span(elements: list[Element], index: int) -> int:
+    """Index one past the end of the section starting at `index` (heading + its subtree).
+
+    For a non-heading element the span is just that element.
+    """
+    head = elements[index]
+    if head.type != "heading":
+        return index + 1
+    lvl = head.level or 1
+    j = index + 1
+    while j < len(elements) and not (elements[j].type == "heading" and (elements[j].level or 1) <= lvl):
+        j += 1
+    return j
