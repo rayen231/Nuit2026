@@ -9,6 +9,8 @@ Derived from the master spec, trimmed for a fast-delivery showcase. The focus is
 3. **After pushing, stop and ask the user to verify** the stage (with a short "how to verify" checklist). **Do not start the next stage until the user confirms.**
 4. Stages 7–9 are skippable; stage 4 is the minimum viable demo, stage 6 the target.
 5. Never break the invariants in section 3 at any stage.
+6. **No AI/Claude attribution in any commit or PR** (no Co-Authored-By trailers).
+7. Hermes is a design reference only: see [HERMES-NOTES.md](HERMES-NOTES.md) for the logic we port.
 
 ## 1. Decisions (settled)
 
@@ -32,6 +34,15 @@ Derived from the master spec, trimmed for a fast-delivery showcase. The focus is
 | Review actions | Stage 4: approve alternative, reject, regenerate, accept-all. Stage 10: manual edit, restore previous version (creates new version). |
 | Skills | Read-only `SKILL.md` + frontmatter, via `list_skills` / `view_skill` (progressive disclosure). 3 shared (evidence-based analysis, fact preservation, change proposals) + 1 per family. Agents never write skills. |
 | Testing | pytest invariants with a fake chat model + one live smoke script over fixtures. No large eval set. |
+| Hermes reuse | Study only, **no code copied** (see [HERMES-NOTES.md](HERMES-NOTES.md)). Ideas ported natively: skills loader, tool-call validation/repair, error classification + backoff + provider cooldown, context trimming, delegation contracts, replayable SSE. |
+| LLM robustness | `classify_error` (retry / fallback / compress / abort), jittered backoff honoring Retry-After, daily-quota 429 = immediate fallback, Gemini cooldown until reset, empty-response ladder, iteration + wall-clock budgets with 80% wrap-up notice. |
+| Tool-call hardening | `validate_tool_calls` node: uniquify ids, name repair + "did you mean", truncated/malformed JSON handling (retry x3 then tool error), run valid / error invalid in mixed batches, strike counter, dedupe, schema-guided arg coercion, "NOT invoked" errors for missing args. |
+| Skills (refined) | Restrained "load only if it carries knowledge you lack" wording for sub-agents, stronger wording for orchestrator; descriptions up to ~250 chars; own size cap on skill files; `requires_tools` checked at index and view time against the agent's allowlist. |
+| Delegation contract | Child gets no parent history: goal + context as first message, static per-agent-type system prompt; allowlist (never chosen by the model); role/depth derived in code; every sub-agent returns a Pydantic `output_schema` result with exactly one bounded retry, then raw + `schema_valid:false`; result envelope `{status, exit_reason, truncated, tokens, duration}`; capped summaries; agent output is "self-reported, unverified" (reviewer enforces). |
+| Write path | Agents hold only `propose_*` tools; the proposal store is the **only** write path; apply = separate human-approved backend step. Consecutive-denial circuit breaker (3). No bypass/auto-approve mode exists. |
+| Context trimming | `pre_model_hook`: stub old tool results first (>200 chars, never touch tool-call args); only if still over ~50% of the window, summarise the middle with a cheap model (head + summary + ~20% tail, tool groups never split, orphan sanitizer, anti-thrash, deterministic fallback summary). |
+| SSE | Envelope `{event, task_id, ts, seq, ...}`, `id: seq`, `Last-Event-ID` replay from `task_events` (SQLite = durable log), `replay_truncated` marker, keepalive, bounded subscriber queue, truncated previews. |
+| SQLite | WAL, single writer, `BEGIN IMMEDIATE` + jittered time-based retry, idempotency table `(scope, key, fingerprint)` for create-task/apply, per-document turn lease (one running task per chat session). |
 
 ## 2. Repo layout (target)
 
@@ -69,12 +80,16 @@ Each stage: several commits → push → **ask user to verify → wait for go-ah
 - Verify: upload a French PDF/DOCX, see detected family and element tree with page refs.
 
 ### Stage 2 — Proposals, approvals, versioning backend
-- Commits: Pydantic proposal union + validation; DB tables (proposals, alternatives, approvals, applied_changes, audit_log); deterministic validators (schema, fact-preservation); controlled patch executor (textual ops); approve/reject/apply endpoints with version + one-time checks; invariant tests (section 3).
+- Commits: Pydantic proposal union + validation; DB tables (proposals, alternatives, approvals, applied_changes, audit_log); deterministic validators (schema, fact-preservation); controlled patch executor (textual ops); approve/reject/apply endpoints with version + one-time checks; idempotency keys on apply; SQLite WAL single-writer setup with `BEGIN IMMEDIATE` + jittered retry; consecutive-denial circuit breaker for rejected/invalid proposals; invariant tests (section 3).
 - Verify: via API/curl, create a hand-made proposal, approve, apply → new version; stale base and double-apply are rejected.
 
-### Stage 3 — Orchestrator + textual agent + SSE
-- Commits: agent registry; skills loader (`list_skills`/`view_skill`) + shared and textual skills; document read/search/structure tools (read-only) + `propose_*` tools; textual agent subgraph; planner + simple graph (direct/single-agent paths); task tables + event persistence; SSE endpoint + cancel; chat endpoint (task per message).
-- Verify: ask "corrige l'introduction" on an uploaded PDF → streamed events → pending proposals with alternatives and evidence.
+### Stage 3a — Agent runtime core (ported Hermes ideas)
+- Commits: error classifier + jittered backoff + Gemini cooldown wired into the router (move the concurrency limiter off the model wrapper so token streaming works); `validate_tool_calls` node (id uniquify, name repair, JSON/truncation handling, mixed batches, strikes, dedupe) + arg coercion and "NOT invoked" errors; skills loader (`list_skills`/`view_skill`, frontmatter parser, gating, size caps) + system-prompt skills index; `pre_model_hook` context trimming (stubs, then summary); budgets (iterations, wall-clock, 80% wrap-up, forced final answer) + empty-response ladder + cancel flag with tool-tail closing; generic tool-calling agent builder using the registry's allowlists; tests with fake/scripted models for every robustness path.
+- Verify: a scripted-model test run shows each recovery path (rate-limit→fallback, truncated JSON, unknown tool name, empty reply, budget wrap-up); a live agent with a toy tool completes a task on Gemini and survives a forced Gemini failure via Groq.
+
+### Stage 3b — Orchestrator + textual agent + SSE
+- Commits: agent registry; document read/search/structure tools (read-only) + `propose_*` tools; textual agent subgraph (Pydantic `output_schema` + one retry); planner + simple graph (direct/single-agent paths); task tables + sequenced event persistence (`seq`, idempotency, turn lease); SSE endpoint (`Last-Event-ID` replay, keepalive, `replay_truncated`) + cancel; chat endpoint (task per message).
+- Verify: ask "corrige l'introduction" on an uploaded PDF → streamed events → pending proposals with alternatives and evidence; refresh mid-run replays events; cancel works.
 
 ### Stage 4 — Frontend + end-to-end PDF demo (**minimum viable demo**)
 - Commits: API client + layout; document list/upload with family badge; agent run view (plan, agents, tool calls, findings via SSE, cancel, refresh recovery); review center (side-by-side diff, alternatives, evidence, validation flags); approve/reject/regenerate/accept-all; minimal version history + export (MD/DOCX).
@@ -85,7 +100,7 @@ Each stage: several commits → push → **ask user to verify → wait for go-ah
 - Verify: upload the dirty CSV, get cleaning proposals showing exact rows/cells, approve → new version.
 
 ### Stage 6 — Parallel quality / consistency / reviewer agents (**target**)
-- Commits: quality, consistency, completeness, verification agents; `Send` fan-out with concurrency cap and budgets; independent cross-provider reviewer node; aggregator + dedupe; planner complexity routing (simple/medium/complex); injection fixture + test; live smoke script.
+- Commits: quality, consistency, completeness, verification agents; `Send` fan-out with concurrency cap and budgets (depth ≤ 2, concurrency ≤ 3 enforced in schema + runtime + semaphore); delegation prompt text ("when to delegate / when not": no sub-agents for single-tool or mechanical work); child tasks as goal + context first message, no parent history; capped summaries + result envelope; independent cross-provider reviewer node (treats agent output as unverified); aggregator + dedupe; planner complexity routing (simple/medium/complex); injection fixture + test; live smoke script.
 - Verify: "audit complet" on the contradiction report → parallel agents visible in the run view, reviewer verdicts, consolidated findings; injection file does not hijack the agent.
 
 ### Stage 7 — Forms (skippable)
