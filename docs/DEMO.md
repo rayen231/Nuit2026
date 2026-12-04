@@ -2,7 +2,8 @@
 
 Setup: `cp .env.example .env` (add `GOOGLE_API_KEY` and/or `GROQ_API_KEY`), then
 `cd backend && uv run uvicorn app.main:app` and `cd frontend && pnpm install && pnpm dev` → http://localhost:5173.
-On first open a **welcome screen + guided tour** appears (skippable with "Passer"/Esc, "Ne plus afficher" is remembered;
+On the very first visit the **guided tour starts immediately** (welcome step, then a spotlight walkthrough; a sample report + budget are
+prepared in the background); the UI is a slim icon rail + one compact header, with light/dark themes (sun/moon in the rail). It appears (skippable with "Passer"/Esc, "Ne plus afficher" is remembered;
 the **?** button reopens it). "Visite guidée avec un exemple" loads a sample report + budget and can launch a real analysis.
 Sample files are in `fixtures/` (regenerate with `cd backend && uv run python scripts/make_fixtures.py`).
 

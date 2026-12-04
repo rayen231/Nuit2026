@@ -1,13 +1,16 @@
 import { useRef, useState } from "react";
 import { api, type Doc } from "../api";
-import { Badge } from "./ui";
+import { familyIcon, IconChevron, IconHelp, IconMoon, IconPanel, IconPlus, IconSun } from "../icons";
+import type { Theme } from "../theme";
 
 const FAMILY_LABEL: Record<string, string> = { textual: "Texte", structured_data: "Données", forms: "Formulaire", visual: "Visuel" };
 interface Item { id: number; name: string; status: "wait" | "busy" | "ok" | "err"; msg?: string }
 
-export function Sidebar({ docs, selected, onSelect, onUploaded, health, onHelp }: {
+/** Slim icon rail (default) that expands to show document names. Everything the user needs, nothing more. */
+export function Sidebar({ docs, selected, onSelect, onUploaded, health, onHelp, theme, onTheme, expanded, onExpand }: {
   docs: Doc[]; selected: string | null; onSelect: (id: string) => void; onUploaded: (d: Doc) => void;
-  health: { gemini: boolean; groq: boolean } | null; onHelp: () => void;
+  health: { gemini: boolean; groq: boolean } | null; onHelp: () => void; theme: Theme; onTheme: () => void;
+  expanded: boolean; onExpand: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [queue, setQueue] = useState<Item[]>([]);
@@ -40,44 +43,50 @@ export function Sidebar({ docs, selected, onSelect, onUploaded, health, onHelp }
     setQueue((q) => [...q, ...items.map((i) => ({ id: i.id, name: i.file.name, status: "wait" as const }))]);
     void pump();
   }
+  const busy = queue.some((i) => i.status === "busy" || i.status === "wait");
 
   return (
-    <aside className="sidebar">
-      <div className="brand"><span className="logo">D</span><div><b>DocAgent</b><small>Intelligence documentaire multi-agents</small></div>
-        <button className="help" data-tour="help" title="Visite guidée et exemples" onClick={onHelp}>?</button></div>
-      <div className={`drop ${drag ? "drag" : ""}`} data-tour="upload"
-        onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) enqueue(e.dataTransfer.files); }}
-        onClick={() => input.current?.click()}>
-        <input ref={input} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) enqueue(e.target.files); e.target.value = ""; }} />
-        <b>+ Importer</b><span>PDF, DOCX, CSV, XLSX, JSON, image… (glisser-déposer)</span>
+    <aside className={`rail ${expanded ? "open" : ""} ${drag ? "drag" : ""}`}
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) enqueue(e.dataTransfer.files); }}>
+      <div className="railtop">
+        <div className="logo" title="DocAgent" onClick={onExpand}>D</div>
+        {expanded && <div className="brandtext"><b>DocAgent</b><small>Documents + agents IA</small></div>}
+        <button className="iconbtn ghostbtn collapse" onClick={onExpand} title={expanded ? "Réduire" : "Développer"} aria-label="Basculer la barre latérale"><span style={{ display: "inline-flex", transform: expanded ? "rotate(180deg)" : "none" }}><IconChevron /></span></button>
       </div>
-      {queue.length > 0 && (
-        <ul className="upqueue">
-          {queue.map((i) => (
-            <li key={i.id} className={i.status}><span className="upname" title={i.msg ?? i.name}>{i.name}</span>
-              <span>{i.status === "busy" ? <><span className="spin" /> analyse</> : i.status === "wait" ? "en attente" : i.status === "ok" ? "✓" : "⚠ " + (i.msg ?? "")}</span>
-              {i.status === "err" && <button onClick={() => setQueue((q) => q.filter((x) => x.id !== i.id))}>×</button>}</li>
-          ))}
+
+      <button className="importbtn" data-tour="upload" onClick={() => input.current?.click()} title="Importer des documents (ou glissez-les ici)">
+        {busy ? <span className="spin" /> : <IconPlus />}{expanded && <span>{busy ? "Analyse…" : "Importer"}</span>}
+      </button>
+      <input ref={input} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) enqueue(e.target.files); e.target.value = ""; }} />
+
+      {queue.some((i) => i.status === "err") && (
+        <ul className="upqueue">{queue.filter((i) => i.status === "err").map((i) => (
+          <li key={i.id} className="err" title={i.msg}><span className="upname">{i.name}</span>⚠<button onClick={() => setQueue((q) => q.filter((x) => x.id !== i.id))}>×</button></li>))}
         </ul>
       )}
-      <ul className="doclist" data-tour="docs">
-        {docs.map((d) => (
-          <li key={d.id} className={d.id === selected ? "active" : ""} onClick={() => onSelect(d.id)}>
-            <div className="docname" title={d.name}>{d.name}</div>
-            <div className="docmeta">
-              <Badge kind={`fam-${d.detected_family}`}>{FAMILY_LABEL[d.detected_family] ?? d.detected_family}</Badge>
-              <Badge>{d.source_format.toUpperCase()}</Badge>
-              {d.language && <Badge>{d.language}</Badge>}
-              <Badge>v{d.current_version}</Badge>
-            </div>
-          </li>
-        ))}
-        {docs.length === 0 && <li className="hint">Aucun document pour l'instant. Importez un fichier ou chargez l'exemple (bouton ?).</li>}
-      </ul>
-      <div className="health" title="Fournisseurs de modèles configurés">
-        <span className={health?.gemini ? "dot ok" : "dot"} /> Gemini <span className={health?.groq ? "dot ok" : "dot"} /> Groq
-        {health && !health.gemini && !health.groq && <span className="muted"> · aucune clé API : voir .env</span>}
+
+      <nav className="docrail" data-tour="docs">
+        {docs.map((d) => {
+          const Icon = familyIcon(d.detected_family);
+          return (
+            <button key={d.id} className={`docitem ${d.id === selected ? "active" : ""}`} onClick={() => onSelect(d.id)} title={`${d.name} · ${FAMILY_LABEL[d.detected_family] ?? d.detected_family} · v${d.current_version}`}>
+              <span className={`docicon fam-${d.detected_family}`}><Icon size={18} /></span>
+              {expanded && <span className="doctext"><span className="docname">{d.name}</span><small>{FAMILY_LABEL[d.detected_family] ?? d.detected_family} · {d.source_format.toUpperCase()}{d.language ? ` · ${d.language}` : ""} · v{d.current_version}</small></span>}
+            </button>
+          );
+        })}
+        {docs.length === 0 && expanded && <p className="railhint">Importez un fichier ou chargez l'exemple (bouton ?).</p>}
+      </nav>
+
+      <div className="railbottom">
+        <div className="health" title={`Fournisseurs de modèles : Gemini ${health?.gemini ? "OK" : "absent"} · Groq ${health?.groq ? "OK" : "absent"}`}>
+          <span className={health?.gemini ? "dot ok" : "dot"} /><span className={health?.groq ? "dot ok" : "dot"} />
+          {expanded && <small>{health && !health.gemini && !health.groq ? "Aucune clé API (.env)" : "Modèles connectés"}</small>}
+        </div>
+        <button className="iconbtn ghostbtn" onClick={onExpand} title={expanded ? "Réduire la barre" : "Afficher les noms"} aria-label="Basculer la barre latérale"><IconPanel /></button>
+        <button className="iconbtn ghostbtn" onClick={onTheme} title={theme === "dark" ? "Thème clair" : "Thème sombre"} aria-label="Changer de thème">{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
+        <button className="iconbtn ghostbtn" data-tour="help" onClick={onHelp} title="Visite guidée" aria-label="Visite guidée"><IconHelp /></button>
       </div>
     </aside>
   );

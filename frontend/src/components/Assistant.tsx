@@ -6,6 +6,7 @@ import type { ProposalsCtl } from "../useProposals";
 import { FindingsPanel } from "./Review";
 import { ProposalList } from "./ProposalList";
 import { RunView } from "./RunView";
+import { IconClip, IconSend } from "../icons";
 import { Badge, RichText } from "./ui";
 
 const SUGGESTIONS: Record<string, string[]> = {
@@ -144,9 +145,9 @@ export function Assistant({ doc, docs, ctl, onChanged, onJourney, autoPrompt, us
           <span key={f.id} className="attachchip"><img src={f.url} alt="" />{f.name}<button type="button" onClick={() => setFiles((x) => x.filter((y) => y.id !== f.id))}>×</button></span>))}</div>}
         <form className="composer" data-tour="composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
           <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void attach(f); e.target.value = ""; }} />
-          <button type="button" className="ghost" title="Joindre une image (analysée par le modèle de vision)" onClick={() => picker.current?.click()}>📎</button>
+          <button type="button" className="iconbtn ghostbtn" title="Joindre une image (analysée par le modèle de vision)" aria-label="Joindre une image" onClick={() => picker.current?.click()}><IconClip /></button>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={running ? "Vous pourrez écrire la suite quand l'analyse sera terminée…" : "Votre demande…"} />
-          <button className="primary" disabled={running || sending || !text.trim()}>{sending ? <span className="spin" /> : "Envoyer"}</button>
+          <button className="primary sendbtn" disabled={running || sending || !text.trim()} aria-label="Envoyer">{sending ? <span className="spin" /> : <IconSend />}</button>
         </form>
       </div>
 
