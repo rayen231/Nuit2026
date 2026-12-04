@@ -2,6 +2,8 @@
 
 Setup: `cp .env.example .env` (add `GOOGLE_API_KEY` and/or `GROQ_API_KEY`), then
 `cd backend && uv run uvicorn app.main:app` and `cd frontend && pnpm install && pnpm dev` → http://localhost:5173.
+On first open a **welcome screen + guided tour** appears (skippable with "Passer"/Esc, "Ne plus afficher" is remembered;
+the **?** button reopens it). "Visite guidée avec un exemple" loads a sample report + budget and can launch a real analysis.
 Sample files are in `fixtures/` (regenerate with `cd backend && uv run python scripts/make_fixtures.py`).
 
 ## 1. Textual audit with parallel agents + independent review (the core)
@@ -9,7 +11,8 @@ Sample files are in `fixtures/` (regenerate with `cd backend && uv run python sc
 2. Assistant → type **« Fais un audit complet de ce rapport »**. Watch the run view: the orchestrator's plan
    (`parallel`: quality / consistency / completeness), three agents working at the same time, tool calls,
    findings appearing, then the **independent review** (a *different provider* than the authors).
-3. **Relecture** tab: proposals with a word-level diff, 2 alternatives, fact-preservation flags (numbers/dates
+3. Proposals appear **inline in the chat under the answer**: approve/reject/regenerate/edit and apply right there
+   (one action at a time: while one runs the others are disabled; a journey bar shows the next step). The **Relecture** tab gives the detailed view: proposals with a word-level diff, 2 alternatives, fact-preservation flags (numbers/dates
    that changed are flagged, not hidden), evidence locations, the reviewer's verdict. Findings tab shows the
    8-dimension quality grid (no invented score: each dimension is explained by findings or marked "non évalué").
 4. Approve an option → **Appliquer** → version 1. Try **Modifier à la main** (becomes a new validated proposal)

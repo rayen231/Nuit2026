@@ -37,6 +37,11 @@ export function ReviewBadge({ review }: { review?: { verdict: string; reason: st
   return <span title={`${review.reason} (${review.reviewer})`}><Badge kind={kind}>🔎 {REVIEW_LABEL[review.verdict] ?? review.verdict}{review.independent === false ? " (même fournisseur)" : ""}</Badge></span>;
 }
 
+/** Minimal inline markdown for chat bubbles: **bold** only (plain text otherwise, never raw HTML). */
+export function RichText({ text }: { text: string }) {
+  return <>{text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => /^\*\*[^*]+\*\*$/.test(part) ? <b key={i}>{part.slice(2, -2)}</b> : <span key={i}>{part}</span>)}</>;
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
