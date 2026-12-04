@@ -2,6 +2,11 @@
 
 **A multi-agent document-intelligence app: agents analyse your documents, prove what they find, and *propose* corrections — you decide what gets applied.**
 
+> ## 🚀 Live website: **[https://docagent-web-omega.vercel.app](https://docagent-web-omega.vercel.app)**
+>
+> Open it and the guided tour starts by itself (skip with *Passer*). API and interactive docs: [docagent-api-eight.vercel.app/docs](https://docagent-api-eight.vercel.app/docs).
+> Free-tier models: if an answer is slow, a provider quota may be pausing the agents.
+
 [![DocAgent demo — click to watch](docs/demo/poster.png)](docs/demo/docagent-demo.webm)
 
 ▶ **[Watch the 4-minute demo video](docs/demo/docagent-demo.webm)** (WebM, recorded on the real app with real models; GitHub plays it on the file page).
